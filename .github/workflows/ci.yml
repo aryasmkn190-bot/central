@@ -1,0 +1,42 @@
+name: CENTRAL CI
+on:
+  push:
+    branches: [feat/vercel-supabase-firebase, main]
+  pull_request:
+    branches: [main, feat/vercel-supabase-firebase]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - id: lint
+        run: npm run lint
+      - id: unit
+        run: npm test
+      - id: build
+        run: npm run build
+      - id: browser
+        run: npm run test:e2e
+      - name: Summarize failed checks without logs, screenshots or environment data
+        if: failure()
+        run: |
+          printf '%s\n' 'lint=${{ steps.lint.outcome }}' 'unit=${{ steps.unit.outcome }}' 'build=${{ steps.build.outcome }}' 'browser=${{ steps.browser.outcome }}' > "$RUNNER_TEMP/checks.txt"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: checks
+          path: ${{ runner.temp }}/checks.txt
+          retention-days: 5
