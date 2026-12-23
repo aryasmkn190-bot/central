@@ -27,3 +27,15 @@ if (env.FIREBASE_SERVICE_ACCOUNT) {
   } catch {}
   if (!valid) throw Error("Format FIREBASE_SERVICE_ACCOUNT tidak valid");
 }
+
+// Fail the preview build if the public key does not match the signing key.
+const { createECDH } = await import("node:crypto");
+const { setVapidDetails } = await import("web-push");
+try {
+  setVapidDetails(env.CENTRAL_CONTACT, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
+  const pair = createECDH("prime256v1");
+  pair.setPrivateKey(Buffer.from(env.VAPID_PRIVATE_KEY, "base64url"));
+  if (pair.getPublicKey().toString("base64url") !== env.VAPID_PUBLIC_KEY) throw Error();
+} catch {
+  throw Error("Periksa pasangan kunci VAPID dan alamat CENTRAL_CONTACT");
+}

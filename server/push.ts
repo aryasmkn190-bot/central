@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { generateVAPIDKeys, sendNotification } from "web-push";
-import { address } from "../cloud/address.mjs";
+import { address, expiredDestination } from "../cloud/address.mjs";
 
 export { address };
 
@@ -34,8 +34,8 @@ async function deliver(db: DatabaseSync, row: Delivery) {
       ...to,
       notification,
       data: { post: row.post },
-      android: { priority, notification: { sound: "default" } },
-      apns: { payload: { aps: { sound: "default" } } },
+      android: { priority, notification: { sound: "default", tag: row.post } },
+      apns: { headers: { "apns-collapse-id": row.post }, payload: { aps: { sound: "default" } } },
     });
   }
   return sendNotification(to, JSON.stringify({ ...notification, post: row.post }), {
@@ -64,11 +64,7 @@ export async function flush(
         db.prepare("DELETE FROM queue WHERE member=? AND post=?").run(row.member, row.post);
       } catch (error) {
         const e = error as { statusCode?: number; code?: string };
-        if (
-          e.statusCode === 404 ||
-          e.statusCode === 410 ||
-          e.code === "messaging/registration-token-not-registered"
-        ) {
+        if (expiredDestination(e)) {
           db.prepare("DELETE FROM devices WHERE member=? AND address=?").run(
             row.member,
             row.address,

@@ -52,9 +52,15 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
   const email = "member@example.org";
   const user = { email, id: randomUUID(), aud: "authenticated", role: "authenticated" };
   const token = randomUUID();
+  let requests = 0;
   await page.route(`${origin}/**`, async (route) => {
     const req = route.request();
     const isVerify = req.url().includes("/verify");
+    if (req.url().includes("/otp")) requests++;
+    if (isVerify && req.postDataJSON().token !== "12345678") {
+      await route.fulfill({ status: 403, json: { message: "Expired" } });
+      return;
+    }
     const json = isVerify
       ? {
           access_token: token,
@@ -77,13 +83,29 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
       json: { posts: [], channels: [], isAdmin: false, subscribed: false, nativeReady: false },
     });
   });
+  await page.clock.install();
   await page.goto(`http://127.0.0.1:${addr.port}`);
   await page.getByLabel("Alamat email").fill(email);
   await page.getByText("Kirim kode").click();
+  const resend = page.getByRole("button", { name: /Kirim ulang/ });
+  await resend.waitFor();
+  assert(await resend.isDisabled());
+  await page.getByLabel("Kode verifikasi").fill("000000");
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await page.getByRole("alert").waitFor();
+  assert.equal(requests, 1);
+  await page.clock.fastForward(61000);
+  await page.getByRole("button", { name: "Kirim ulang kode" }).click();
+  await page.getByText(/Kirim ulang dalam/).waitFor();
+  assert.equal(requests, 2);
+  assert.equal(await page.getByLabel("Kode verifikasi").inputValue(), "");
   await page.getByLabel("Kode verifikasi").fill("12345678");
   await page.getByRole("button", { name: "Masuk" }).click();
   await page.getByText("Belum ada kabar di sini").waitFor();
   assert(verified);
+  await page.reload();
+  await page.getByText("Belum ada kabar di sini").waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Profil dan pengaturan").click();
   assert.equal(await page.getByText("Ruang Admin").count(), 0);
   await page.getByText("Keluar dari akun").click();

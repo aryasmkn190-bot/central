@@ -6,7 +6,7 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { sendNotification } from "web-push";
 import { z } from "zod";
-import { address } from "../cloud/address.mjs";
+import { address, expiredDestination } from "../cloud/address.mjs";
 import type { Feed } from "../src/model.js";
 
 const id = z.uuid();
@@ -74,8 +74,8 @@ async function send(job: Job) {
       ...to,
       notification,
       data: { post: job.post },
-      android: { priority, notification: { sound: "default" } },
-      apns: { payload: { aps: { sound: "default" } } },
+      android: { priority, notification: { sound: "default", tag: job.post } },
+      apns: { headers: { "apns-collapse-id": job.post }, payload: { aps: { sound: "default" } } },
     });
   } else {
     await sendNotification(to, JSON.stringify({ ...notification, post: job.post }), {
@@ -101,12 +101,7 @@ async function dispatch(db: SupabaseClient) {
         await send(job);
       } catch (err) {
         const e = err as { statusCode?: number; code?: string };
-        status =
-          e.statusCode === 404 ||
-          e.statusCode === 410 ||
-          e.code === "messaging/registration-token-not-registered"
-            ? "expired"
-            : "retry";
+        status = expiredDestination(e) ? "expired" : "retry";
         console.warn("Central push", status, e.statusCode ?? e.code ?? "provider");
       }
       return { device, post, lease, address, status };
@@ -114,6 +109,18 @@ async function dispatch(db: SupabaseClient) {
   );
   await rpc(db, "finish", { results });
   return jobs.length;
+}
+async function checkBucket(db: SupabaseClient) {
+  const { data: bucket, error } = await db.storage.getBucket("central-images");
+  const types = bucket?.allowed_mime_types;
+  if (
+    error ||
+    bucket?.public !== false ||
+    bucket.file_size_limit !== 2097152 ||
+    types?.length !== 3 ||
+    !["image/png", "image/jpeg", "image/webp"].every((type) => types.includes(type))
+  )
+    throw new Failure(503);
 }
 async function upload(db: SupabaseClient, image: string) {
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(image);
@@ -131,6 +138,7 @@ async function upload(db: SupabaseClient, image: string) {
     )[type].test(signature)
   )
     throw new Failure(400);
+  await checkBucket(db);
   const path = `${randomUUID()}.${type}`;
   const { error } = await db.storage
     .from("central-images")
@@ -166,8 +174,7 @@ export default async function central(req: Req, res: ServerResponse) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     if (route === "health") {
-      const { error } = await db.storage.getBucket("central-images");
-      if (error) throw new Failure(503);
+      await checkBucket(db);
       return json(200, { ok: true, nativeConfigured: !!env.FIREBASE_SERVICE_ACCOUNT });
     }
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];

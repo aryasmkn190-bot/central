@@ -129,3 +129,19 @@ test("Web Push mempertahankan kunci, membatasi penyedia, mencoba ulang dan mengh
   assert.equal((await a("feed")).subscribed, false);
   assert.equal(db.prepare("SELECT * FROM queue").all().length, 0);
 });
+
+test("FID yang dicabut di Firebase dihapus bersama antrean perangkatnya", async (t) => {
+  const { db, admin, publish } = await fixture(t);
+  db.prepare("INSERT INTO members VALUES(?)").run("phone");
+  db.prepare("INSERT INTO devices VALUES(?,?)").run(
+    "phone",
+    JSON.stringify({ fid: "a".repeat(22) }),
+  );
+  await admin("admin", publish);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM queue").get()?.n, 1);
+  await flush(db, async () => {
+    throw Object.assign(Error(), { code: "messaging/installation-id-not-registered" });
+  });
+  for (const table of ["devices", "queue"])
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 0);
+});

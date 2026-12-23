@@ -24,19 +24,85 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     guest = randomUUID();
   await pg.exec(`
  create role anon; create role authenticated; create role service_role;
- create schema auth; create table auth.users(id uuid primary key);
+ create schema auth; create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz,
+ is_anonymous boolean default false, deleted_at timestamptz, banned_until timestamptz);
  create schema storage; create table storage.buckets(id text,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
- insert into auth.users values ('${admin}'),('${member}'),('${guest}');
+ insert into auth.users(id) values ('${admin}'),('${member}'),('${guest}');
  `);
+  const inspect = async () =>
+    (await pg.query<Record<string, unknown>>(readFileSync("supabase/inspect.sql", "utf8"))).rows[0];
+  assert.equal((await inspect()).schema_exists, false);
   await pg.exec(readFileSync("supabase/migrations/001_central.sql", "utf8"));
-  await pg.query("insert into central.admins values ($1)", [admin]);
-  await t.test("pengguna tidak bisa memanggil RPC atau membaca tabel langsung", async () => {
-    await pg.exec("set role authenticated");
-    await assert.rejects(pg.query("select public.central_claim()"), /permission denied/);
-    await assert.rejects(pg.query("select * from central.admins"), /permission denied/);
-    await pg.exec("reset role; set role service_role");
+  assert.equal(((await inspect()).check_table_access as string[]).length, 7);
+  await pg.exec(readFileSync("supabase/migrations/002_hardening.sql", "utf8"));
+  await t.test("inventaris, RLS, izin RPC dan batas gambar privat", async () => {
+    const report = await inspect();
+    assert.deepEqual(report.central_tables, [
+      "actions",
+      "admins",
+      "channels",
+      "devices",
+      "following",
+      "posts",
+      "queue",
+    ]);
+    assert.deepEqual(report.central_functions, [
+      "central_claim()",
+      "central_feed(uuid,uuid)",
+      "central_finish(jsonb)",
+      "central_write(uuid,uuid,jsonb)",
+    ]);
+    assert.deepEqual(report.check_rpc_access, []);
+    assert.deepEqual(report.check_table_access, []);
+    assert.deepEqual(report.direct_schema_access, []);
+    assert.deepEqual(report.review_policies, []);
+    assert.deepEqual(report.bucket, {
+      public: false,
+      bytes: 2097152,
+      types: ["image/png", "image/jpeg", "image/webp"],
+    });
   });
+  await t.test(
+    "admin pertama harus cocok dengan identitas terverifikasi dan hanya ditetapkan sekali",
+    async () => {
+      const assign = readFileSync("supabase/first-admin.sql", "utf8")
+        .replace("GANTI-DENGAN-UID", admin)
+        .replace("GANTI-DENGAN-EMAIL", "owner@example.org");
+      await pg.query("update auth.users set email='owner@example.org' where id=$1", [admin]);
+      await assert.rejects(pg.exec(assign), /tidak cocok/);
+      await pg.query("update auth.users set email_confirmed_at=now() where id=$1", [admin]);
+      await assert.rejects(pg.exec(assign.replace("owner@", "other@")), /tidak cocok/);
+      await pg.exec(assign);
+      await assert.rejects(pg.exec(assign), /sudah ada/);
+    },
+  );
+  await t.test(
+    "anon dan authenticated tidak dapat memanggil RPC atau memberi diri hak admin",
+    async () => {
+      for (const role of ["anon", "authenticated"]) {
+        await pg.exec(`set role ${role}`);
+        for (const sql of [
+          "select public.central_feed(null,null)",
+          "select public.central_write(null,null,null)",
+          "select public.central_claim()",
+          "select public.central_finish(null)",
+          "select * from central.admins",
+          `insert into central.admins values ('${member}')`,
+        ]) {
+          await assert.rejects(pg.query(sql), /permission denied/);
+        }
+        await pg.exec("reset role");
+      }
+    },
+  );
+  await pg.exec("set role service_role");
   // Only the Auth and PostgREST HTTP transports are simulated. The functions run as service_role.
+  const bucket = {
+    public: false,
+    file_size_limit: 2097152,
+    allowed_mime_types: ["image/jpeg", "image/png", "image/webp"],
+  };
+  const uploads = new Map<string, Buffer>();
   const upstream = createServer(async (req, res) => {
     const route = req.url;
     res.setHeader("Content-Type", "application/json");
@@ -48,7 +114,32 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     }
     const data = [];
     for await (const chunk of req) data.push(chunk);
+    if (route === "/storage/v1/bucket/central-images") {
+      res.end(JSON.stringify(bucket));
+      return;
+    }
+    const prefix = "/storage/v1/object/central-images/";
+    if (route?.startsWith(prefix)) {
+      const path = route.slice(prefix.length);
+      uploads.set(path, Buffer.concat(data));
+      res.end(JSON.stringify({ Key: path }));
+      return;
+    }
     const body = JSON.parse(Buffer.concat(data).toString() || "{}");
+    if (route === "/storage/v1/object/sign/central-images") {
+      res.end(
+        JSON.stringify(
+          body.paths.map((path: string) => ({
+            path,
+            signedURL:
+              uploads.has(path) && body.expiresIn === 3600
+                ? `/object/sign/central-images/${path}?token=test`
+                : null,
+          })),
+        ),
+      );
+      return;
+    }
     try {
       const query =
         route === "/rest/v1/rpc/central_feed"
@@ -100,12 +191,26 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     assert.equal(res.status, status, route);
     return res.json();
   }
+  await t.test("health menolak bucket publik atau batas Storage yang salah", async () => {
+    const health = () => fetch(`${root}/api/health`);
+    assert.equal((await health()).status, 200);
+    bucket.public = true;
+    assert.equal((await health()).status, 503);
+    bucket.public = false;
+    bucket.file_size_limit++;
+    assert.equal((await health()).status, 503);
+    bucket.file_size_limit--;
+    bucket.allowed_mime_types.push("image/svg+xml");
+    assert.equal((await health()).status, 503);
+    bucket.allowed_mime_types.pop();
+  });
   const create = { action: "channel", name: "Relawan", description: "Koordinasi" };
   await t.test("token, peran admin, dan jalur cron diperiksa di server", async () => {
     await call(randomUUID(), "feed", undefined, 401);
     await call(member, "admin", { ...create, actor: admin }, 403);
     await call(member, "action", create, 400);
     await call(member, "dispatch", {}, 403);
+    await call(member, "action", { action: "device", value: { fid: "a".repeat(22) } }, 503);
     assert.equal((await call(admin, "feed")).isAdmin, true);
     assert.equal((await call(member, "feed")).isAdmin, false);
   });
@@ -120,6 +225,7 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     notify: false,
   };
   await t.test("pengikut, aksi pribadi, gambar invalid, dan konfirmasi", async () => {
+    await call(member, "admin", post, 403);
     await call(member, "action", { action: "follow", id, value: true });
     await call(admin, "admin", { ...post, image: "data:image/png;base64,YWJj" }, 400);
     const { id: postId } = await call(admin, "admin", post);
@@ -175,6 +281,18 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     assert.equal(retry.length, 1);
     assert.notEqual(rows[0].lease, retry[0].lease);
     await pg.query("select public.central_finish($1)", [
+      JSON.stringify([
+        { ...rows[0], status: "expired" },
+        { ...rows[0], status: "sent" },
+      ]),
+    ]);
+    await pg.exec("reset role");
+    assert.equal(
+      (await pg.query("select 1 from central.queue where lease=$1", [retry[0].lease])).rows.length,
+      1,
+    );
+    await pg.exec("set role service_role");
+    await pg.query("select public.central_finish($1)", [
       JSON.stringify([{ ...retry[0], status: "sent" }]),
     ]);
     await write(true);
@@ -182,4 +300,30 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     await call(member, "action", { action: "follow", id, value: false });
     assert.equal((await call(member, "feed")).posts.length, 2);
   });
+  await t.test(
+    "hanya admin dapat mengunggah gambar, tautan privat dibatasi sesuai penerima",
+    async () => {
+      const bytes = readFileSync("public/icon.png");
+      const payload = { ...post, image: `data:image/png;base64,${bytes.toString("base64")}` };
+      await call(member, "admin", payload, 403);
+      bucket.public = true;
+      await call(admin, "admin", payload, 503);
+      bucket.public = false;
+      assert.equal(uploads.size, 0);
+      const { id } = await call(admin, "admin", payload);
+      assert.equal(uploads.size, 1);
+      const [[path, image]] = uploads;
+      assert.deepEqual(image, bytes);
+      const find = async (actor: string) =>
+        (await call(actor, "feed")).posts.find((p: { id: string }) => p.id === id);
+      assert.equal(
+        (await find(admin)).image,
+        process.env.VITE_SUPABASE_URL +
+          "/storage/v1/object/sign/central-images/" +
+          path +
+          "?token=test",
+      );
+      assert.equal(await find(guest), undefined);
+    },
+  );
 });

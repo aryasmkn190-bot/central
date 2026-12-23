@@ -24,3 +24,12 @@ export const address = z.union([
     keys: z.object({ auth: z.string().base64url(), p256dh: z.string().base64url() }),
   }),
 ]);
+
+export function expiredDestination(error) {
+  return (
+    error?.statusCode === 404 ||
+    error?.statusCode === 410 ||
+    error?.code === "messaging/registration-token-not-registered" ||
+    error?.code === "messaging/installation-id-not-registered"
+  );
+}

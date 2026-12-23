@@ -35,7 +35,7 @@ export async function request(path: string, body?: unknown, key?: string) {
           400: "Periksa isian Anda.",
           403: auth ? "Akses ditolak. Periksa peran akun." : "Kunci admin tidak valid.",
           409: "Nama saluran sudah ada.",
-          503: "Firebase belum diatur oleh admin.",
+          503: "Layanan belum siap. Hubungi admin jika masalah berlanjut.",
         } as Record<number, string>
       )[res.status] ?? "Permintaan gagal. Coba lagi.",
     );

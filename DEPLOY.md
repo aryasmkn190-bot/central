@@ -4,21 +4,16 @@ Gunakan komputer pribadi, akun GitHub yang memiliki akses ke repositori, dan [No
 
 **Urutan yang disarankan** — Siapkan Supabase dan kunci, tinjau perubahan di GitHub, kemudian hubungkan Vercel. Firebase diperlukan ketika menguji push di aplikasi native. Browser memakai Web Push, termasuk web yang ditambahkan ke Layar Utama iPhone.
 
-## 1. Buat proyek Supabase
+## 1. Periksa Supabase dan siapkan login
 
-1. Buka [Supabase Dashboard](https://supabase.com/dashboard), daftar dengan GitHub, buat organisasi dan pilih **New project**. Gunakan nama `central`, simpan kata sandi database di pengelola kata sandi dan pilih wilayah terdekat, misalnya Singapore. Tinjau biaya sebelum mengaktifkan layanan berbayar.
-2. Setelah proyek siap, buka **SQL Editor → New query**. Salin seluruh isi [001_central.sql](supabase/migrations/001_central.sql) dari tampilan **Raw** di GitHub dan klik **Run** satu kali. Gunakan proyek baru. Skrip membuat skema privat, empat fungsi untuk server dan bucket gambar privat. Pastikan **Storage → Buckets** menampilkan `central-images` berstatus private.
-3. Di **Authentication → Providers** atau **Sign In / Providers**, aktifkan email dan izinkan pendaftaran pengguna untuk uji awal. Di **Authentication → Email Templates**, ubah isi **Magic Link** dan **Confirm signup** agar menampilkan kode. Simpan masing-masing templat berikut.
-
-   ```html
-   <h2>Kode masuk Central</h2>
-   <p>Masukkan kode ini di aplikasi Central.</p>
-   <p><strong>{{ .Token }}</strong></p>
-   <p>Jangan bagikan kode ini kepada siapa pun.</p>
-   ```
-
-4. Uji pertama dengan alamat email yang terdaftar sebagai anggota tim proyek Supabase. Pengirim bawaan Supabase membatasi penerima dan frekuensi email. Untuk pengguna lain, [atur SMTP sendiri](https://supabase.com/docs/guides/auth/auth-smtp) dan verifikasi domain pengirim dahulu.
-5. Ambil **Project URL** dari **Connect** dan dua API key dari **Project Settings → API Keys**. Buat secret key khusus server Central. Jangan gunakan kata sandi database sebagai API key. Pastikan Data API aktif untuk skema `public`. Jangan mengekspos skema `central`.
+1. Buka [Supabase Dashboard](https://supabase.com/dashboard) dan pilih **Central** yang sudah ada. Cocokkan organisasi, wilayah, status dan ID proyek. Jika pernah membagikan token, cabut di **Account → Access Tokens**. Gunakan koneksi resmi dan jangan menyalin token ke chat.
+2. Sebelum menulis apa pun, jalankan [inspect.sql](supabase/inspect.sql) di **SQL Editor**. Periksa juga daftar migrasi, skema, tabel, fungsi dan bucket melalui Dashboard atau MCP. Jika `migration_history_available` bernilai benar, riwayat versi dapat dibaca dengan `select version from supabase_migrations.schema_migrations order by version;`. SQL Editor tidak selalu mencatat skrip manual sebagai migrasi. Cocokkan definisi objek dengan berkas migrasi.
+   - Pada proyek kosong tanpa skema, fungsi, bucket atau migrasi Central, jalankan [001_central.sql](supabase/migrations/001_central.sql) sekali, lalu [002_hardening.sql](supabase/migrations/002_hardening.sql) sekali sebagai pemilik yang sama.
+   - Jika `001` sudah lengkap dan sesuai, jalankan hanya `002` yang belum diterapkan. Jika keduanya lengkap, langsung verifikasi. Jika ada data lain, objek parsial, perbedaan definisi atau riwayat ambigu, hentikan dan tinjau sebelum mengubah apa pun.
+3. Jalankan kembali pemeriksaan. Harus ada tujuh tabel, empat fungsi (`central_feed`, `central_write`, `central_claim`, `central_finish`) dan indeks `posts_channel_idx`, `posts_author_idx`, `queue_post_idx`. Pastikan `direct_schema_access`, `check_table_access` dan `check_rpc_access` kosong. Semua tabel Central memakai RLS tanpa kebijakan klien. Fungsi berjalan dengan hak pemilik, dengan jalur pencarian kosong dan izin eksekusi untuk `service_role`. Di pengaturan Data API, sertakan `public` dan jangan ekspos `central`. Periksa isi setiap kebijakan di `review_policies` agar akses langsung ke gambar tidak terbuka. Bucket `central-images` harus privat, 2.097.152 byte, hanya JPEG, PNG dan WebP. Jalankan Security Advisor dan Performance Advisor setelah migrasi.
+4. Di **Authentication → Providers**, aktifkan email dan pendaftaran untuk uji terkendali. Pada **Email Templates**, gunakan [otp.html](supabase/otp.html) untuk **Magic Link** dan **Confirm signup**. Gunakan subjek *Kode verifikasi Central*. Pertahankan `{{ .Token }}`. Rekomendasi awal adalah 8 digit, masa berlaku 10 menit dan jeda pengiriman minimal 60 detik. Atur batas di server melalui pengaturan Auth. Hitung mundur di aplikasi hanya membantu pengguna. Periksa juga batas percobaan verifikasi.
+5. Uji memakai email anggota tim Supabase. [Pengirim bawaan](https://supabase.com/docs/guides/auth/auth-smtp) membatasi penerima dan frekuensi. Periksa kuota aktual di **Rate Limits**. Untuk pengguna umum, pertimbangkan SMTP Resend dengan domain terverifikasi dan evaluasi kuota gratis sebelum mengaktifkannya. Simpan kredensial SMTP hanya di Supabase.
+6. Ambil **Project URL** dari **Connect** dan dua API key dari **Project Settings → API Keys**. Buat secret key khusus server Central. Simpan hanya di pengelola rahasia. Setelah ada preview, uji kode salah, kode benar, pemuatan ulang dan logout pada perangkat ini. OTP diketik langsung di aplikasi. Batasi Redirect URLs ke alamat HTTPS yang dikendalikan sendiri, tanpa wildcard lintas proyek. Gunakan Site URL sesuai lingkungan.
 
 ## 2. Siapkan kunci push di komputer Anda
 
@@ -35,7 +30,8 @@ Buka berkas tersembunyi `.env.push.local` di editor lokal. Simpan tiga nilai yan
 
 ## 3. Hubungkan Vercel ke GitHub
 
-1. Tinjau branch `feat/vercel-supabase-firebase`. Untuk produksi, buat pull request ke `main`, periksa perubahan, lalu gabungkan setelah menyetujuinya. Mengimpor `main` sebelum digabung akan memakai versi SQLite. Jika ingin mencoba tanpa menggabungkan, buat proyek uji terpisah dari checkout branch menggunakan Vercel CLI, dengan Supabase uji terpisah. Jangan memasukkan secret produksi ke preview dari kode yang belum dipercaya.
+1. Uji branch `feat/vercel-supabase-firebase` sebagai **Preview** terlebih dahulu. Jika proyek sudah terhubung, periksa bahwa `main` tetap cabang produksi. Untuk proyek baru, gunakan Vercel CLI dari branch yang sudah ditinjau, jalankan `vercel link`, siapkan variabel **Preview** untuk cabang ini, lalu `vercel deploy` tanpa flag produksi. Pastikan build memakai commit yang benar. Gunakan Supabase uji terpisah dari produksi. Jangan bagikan secret dengan preview yang belum dipercaya.
+   Langkah impor produksi berikut hanya dilakukan setelah preview diuji dan persetujuan eksplisit untuk penggabungan dan produksi diterima. Mengimpor `main` sebelum penggabungan akan memakai versi SQLite.
 2. Buka [Vercel New Project](https://vercel.com/new), masuk melalui GitHub dan berikan akses ke repositori `aryasmkn190-bot/central`. Pilih **Import**, direktori akar repositori, preset **Vite**, Node.js **24.x**. Biarkan `vercel.json` mengatur instalasi, build, dan folder `dist`.
 3. Sebelum memilih **Deploy**, buka **Environment Variables**. Isi variabel di bawah untuk **Production**. Tandai rahasia sebagai **Sensitive** apabila tersedia. Untuk preview, gunakan nilai terpisah. Ganti setiap nilai contoh dengan nilai Anda, tanpa tanda kutip tambahan.
 
@@ -51,19 +47,12 @@ Buka berkas tersembunyi `.env.push.local` di editor lokal. Simpan tiga nilai yan
 | `FIREBASE_SERVICE_ACCOUNT` | JSON akun layanan pada langkah 6. Abaikan dahulu untuk uji web | Rahasia server |
 
 4. Kosongkan `VITE_API_ORIGIN` di Vercel. Jangan tambahkan awalan `VITE_` ke rahasia. Pilih **Deploy**. Setiap perubahan environment variable memerlukan **Redeploy**.
-5. Catat alamat produksi HTTPS yang diberikan Vercel. Di Supabase **Authentication → URL Configuration**, isi **Site URL** dengan alamat itu. Buka jalur `/api/health` pada domain tersebut. Nilai `ok` harus `true`. Pemeriksaan ini memeriksa akses bucket. `nativeConfigured` hanya menunjukkan apakah variabel Firebase tersedia.
+5. Catat alamat produksi HTTPS yang diberikan Vercel. Di Supabase **Authentication → URL Configuration**, isi **Site URL** dengan alamat itu. Buka jalur `/api/health` pada domain tersebut. Nilai `ok` harus `true`. Endpoint ini memeriksa akses, privasi, ukuran dan jenis berkas bucket. Verifikasi RPC secara terpisah dengan login dan pengujian feed. `nativeConfigured` hanya menunjukkan apakah variabel Firebase tersedia.
 
 ## 4. Jadikan akun pertama sebagai admin
 
 1. Buka Central, masukkan email tim Supabase, ambil kode dari kotak masuk dan ketik di Central. Beranda kosong adalah kondisi awal yang benar.
-2. Buka **Authentication → Users** di Supabase. Cocokkan email dan salin **User UID** akun Anda. Di SQL Editor ganti teks pengganti berikut dengan UID tersebut, lalu jalankan.
-
-   ```sql
-   insert into central.admins(member)
-   values ('GANTI-DENGAN-UID-ANDA'::uuid)
-   on conflict do nothing;
-   ```
-
+2. Buka **Authentication → Users** di Supabase. Verifikasi pemilik akun secara langsung, pastikan email sudah dikonfirmasi dan salin UID. Di SQL Editor, buka [first-admin.sql](supabase/first-admin.sql) dan ganti dua penanda dengan UID dan email yang telah diverifikasi. Jalankan sekali. Skrip menolak akun yang tidak cocok, anonim, belum dikonfirmasi, dihapus atau diblokir dan menolak jika sudah ada admin. Jangan menyimpan salinan yang sudah diisi di Git.
 3. Muat ulang Central, pilih **Buat pengumuman** dari menu atau **Profil Saya → Ruang Admin**. Buat saluran pertama, misalnya *Informasi Program*. Terbitkan berita percobaan untuk semua anggota. Coba gambar JPEG, PNG atau WebP maksimal 2 MB. Untuk mencabut peran, hapus baris akun terkait dari `central.admins`.
 4. Semua akun yang dapat mendaftar bisa mengikuti saluran. Sebelum membagikan informasi internal, matikan pendaftaran umum lewat pengaturan Auth dan batasi akun yang terdaftar. Periksa akun yang telah ada. Pemilihan pengikut hanya mengatur distribusi. Untuk pembatasan per program, tambahkan pemeriksaan keanggotaan program dahulu.
 
@@ -75,7 +64,7 @@ Saat admin menerbitkan, server mencoba mengirim satu kelompok berisi hingga 40 p
 2. Tambahkan dua secret Vault. Gunakan nama `central_url` untuk URL HTTPS produksi Vercel tanpa garis miring akhir dan `central_cron_secret` untuk nilai persis `CRON_SECRET` di Vercel. Gunakan domain produksi yang dapat diakses Supabase. Endpoint pengiriman dilindungi token server.
 3. Jalankan [schedule.sql](supabase/schedule.sql) di SQL Editor. Pastikan pekerjaan `central-delivery` tampil di Cron. Setiap menit, pekerjaan hanya menghubungi Vercel jika ada antrean yang siap diproses.
 4. Di perangkat kedua, masuk, buka **Pengaturan → Aktifkan notifikasi**, dan beri izin. Di iOS 16.4 atau lebih baru, tambahkan situs ke Layar Utama sebelum membuka dan memberi izin. Terbitkan pengumuman penting dengan push dari admin. Tutup tab penerima, uji notifikasi, ketuk untuk membuka postingan, lalu konfirmasi baca. Uji juga pengumuman khusus pengikut pada akun yang belum mengikuti.
-5. Gunakan kueri berikut untuk memantau antrean tanpa menampilkan alamat perangkat. Periksa log Vercel jika ada pekerjaan yang mencapai lima percobaan. Pengiriman dapat terulang saat proses berhenti di tengah pengiriman. Status baca hanya berubah setelah konfirmasi anggota.
+5. Gunakan kueri berikut untuk memantau antrean tanpa menampilkan alamat perangkat. Periksa log Vercel jika ada pekerjaan yang mencapai lima percobaan. Klaim memakai penguncian baris dan lease dua menit. Hasil dengan lease lama diabaikan setelah klaim baru. Pengiriman dapat terulang saat proses berhenti di tengah pengiriman. Tag Android dan Web serta APNs collapse ID memakai ID postingan untuk mengurangi tampilan ganda. Status baca hanya berubah setelah konfirmasi anggota.
 
    ```sql
    select attempts, count(*) as pending, min(due) as next_attempt
@@ -84,7 +73,7 @@ Saat admin menerbitkan, server mencoba mengirim satu kelompok berisi hingga 40 p
 
 ## 6. Siapkan Firebase untuk Android dan iOS
 
-1. Masuk ke [Firebase Console](https://console.firebase.google.com/) dengan akun Google dan pilih **Create a project**. Beri nama Central, gunakan ID unik yang ditawarkan. Analytics opsional. Di **Project settings → Cloud Messaging** pastikan Firebase Cloud Messaging API (V1) aktif.
+1. Masuk ke [Firebase Console](https://console.firebase.google.com/) dengan akun Google dan periksa dahulu daftar proyek dan gunakan proyek Central yang sesuai. Hanya jika belum ada, pilih **Create a project**. Beri nama Central, gunakan ID unik yang ditawarkan. Analytics opsional. Di **Project settings → Cloud Messaging** pastikan Firebase Cloud Messaging API (V1) aktif.
 2. Tentukan ID aplikasi sebelum mendaftar. Nilai sementara proyek ini `id.central.app`. Ganti secara konsisten di Capacitor, Android dan Xcode bila Anda memilih ID lain. Tambahkan aplikasi Android dengan package name itu. Unduh `google-services.json` ke `android/app/`. Tambahkan aplikasi iOS dengan Bundle ID yang sama. Di Xcode masukkan `GoogleService-Info.plist` ke target App. Berkas konfigurasi ini tidak di-commit.
 3. Di Apple Developer buat kunci APNs. Unggah ke Firebase **Project settings → Cloud Messaging → Apple app configuration** beserta Key ID dan Team ID. Aktifkan Push Notifications di Signing & Capabilities target App. Ini memerlukan akses Apple Developer dan macOS untuk build iOS.
 4. Di [Google Cloud IAM](https://console.cloud.google.com/iam-admin/serviceaccounts) pilih proyek Firebase yang sama. Buat akun layanan khusus Central dengan peran **Firebase Cloud Messaging API Admin** (`roles/firebasecloudmessaging.admin`). Jika organisasi mengizinkan kunci JSON, buat satu di **Keys → Add key → Create new key**. Simpan berkas di luar repositori. Tempel seluruh JSON asli sebagai satu nilai `FIREBASE_SERVICE_ACCOUNT` di Vercel, pertahankan escape pada private key, lalu redeploy. Jangan memasukkan JSON ini ke aplikasi mobile. Jika pembuatan kunci dilarang, gunakan federasi identitas yang disetujui organisasi setelah menyesuaikan autentikasi server.
