@@ -1104,3 +1104,28 @@ dialog:has(.full) {
     gap: 3px;
   }
 }
+.login {
+  margin: auto;
+  min-height: 100dvh;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+}
+.login .card {
+  width: min(100%, 410px);
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.login .brand {
+  margin: 0 0 10px;
+}
+.login input {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid var(--line);
+  margin-top: 8px;
+  border-radius: 10px;
+  font-weight: 450;
+  font-size: 16px;
+}

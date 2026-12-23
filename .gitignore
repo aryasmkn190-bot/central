@@ -18,3 +18,4 @@ GoogleService-Info.plist
 *.db-shm
 *.db-wal
 *.pem
+.vercel/

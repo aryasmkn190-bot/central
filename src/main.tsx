@@ -1,3 +1,5 @@
+import { auth } from "./auth";
+import { SignIn } from "./SignIn";
 import "@fontsource-variable/inter/wght.css";
 import {
   ArrowLeft,
@@ -44,7 +46,20 @@ const labels: Record<string, string> = {
   post: "Detail postingan",
 };
 const compact = new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 });
-function App() {
+function Root() {
+  const [account, setAccount] = useState<string | null>(null);
+  useEffect(() => {
+    if (!auth) return;
+    const { data } = auth.onAuthStateChange((_event, session) =>
+      setAccount(session?.user.email ?? ""),
+    );
+    return () => data.subscription.unsubscribe();
+  }, []);
+  if (auth && account === null) return <main className="login">Memuat akun…</main>;
+  if (auth && !account) return <SignIn />;
+  return <App key={account} email={account} />;
+}
+function App({ email }: { email: string | null }) {
   const [feed, setFeed] = useState<Feed>({
     posts: [],
     channels: [],
@@ -76,6 +91,7 @@ function App() {
       const data: Feed = await request("feed");
       if (revision === pending.current) {
         setFeed(data);
+        if (auth) setAdmin(data.isAdmin ? "admin" : "");
         const unread = data.posts.filter((post) => !post.seen).length;
         document.title = unread
           ? `(${unread}) Central — Pusat Informasi`
@@ -90,7 +106,9 @@ function App() {
   }, []);
   useEffect(() => {
     void refresh();
-    void initializePush(refresh).catch(() => setPushStatus("Push belum tersedia."));
+    const listeners = initializePush(refresh).catch(() => {
+      setPushStatus("Push belum tersedia.");
+    });
     const interval = setInterval(refresh, 15000);
     function navigate() {
       setView(location.hash.slice(1) || "home");
@@ -118,6 +136,7 @@ function App() {
     window.addEventListener("hashchange", navigate);
     window.addEventListener("keydown", key);
     return () => {
+      void listeners.then((cleanup) => cleanup?.());
       clearInterval(interval);
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("keydown", key);
@@ -310,10 +329,12 @@ function App() {
             </button>
           </section>
           <div className="asidebottom">
-            <button type="button" onClick={() => open("admin")}>
-              {admin ? <Plus size={20} /> : <ShieldCheck size={20} />}
-              {admin ? "Buat pengumuman" : "Ruang Admin"}
-            </button>
+            {(!auth || admin) && (
+              <button type="button" onClick={() => open("admin")}>
+                {admin ? <Plus size={20} /> : <ShieldCheck size={20} />}
+                {admin ? "Buat pengumuman" : "Ruang Admin"}
+              </button>
+            )}
             <button type="button" onClick={() => open("settings")}>
               <Settings size={20} />
               Pengaturan
@@ -472,7 +493,10 @@ function App() {
           <div className="identity">
             <img className="avatar" src="/images/avatar.webp" alt="" />
             <span>
-              Profil Saya<small>{admin ? "Administrator" : "Anggota tamu · Perangkat ini"}</small>
+              {email ?? "Profil Saya"}
+              <small>
+                {admin ? "Administrator" : auth ? "Anggota" : "Anggota tamu · Perangkat ini"}
+              </small>
             </span>
           </div>
           <h3>Notifikasi push</h3>
@@ -500,9 +524,31 @@ function App() {
             {feed.subscribed ? "Nonaktifkan notifikasi" : "Aktifkan notifikasi"}
           </button>
           {pushStatus && <p role="alert">{pushStatus}</p>}
-          <button className="blue" type="button" onClick={() => open("admin")}>
-            Ruang Admin <ChevronRight size={15} />
-          </button>
+          {(!auth || admin) && (
+            <button className="blue" type="button" onClick={() => open("admin")}>
+              Ruang Admin <ChevronRight size={15} />
+            </button>
+          )}
+          {auth && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  if (feed.subscribed) await togglePush(false, feed.nativeReady);
+                  const result = await auth?.signOut({ scope: "local" });
+                  if (result?.error) throw result.error;
+                } catch {
+                  setPushStatus("Gagal keluar. Periksa koneksi dan coba lagi.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Keluar dari akun
+            </button>
+          )}
         </Modal>
       )}
       {modal === "filter" && (
@@ -549,4 +595,4 @@ function App() {
   );
 }
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root) createRoot(root).render(<Root />);

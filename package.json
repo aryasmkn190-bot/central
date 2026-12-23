@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=24.15.0"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "node --watch-path=server server/index.ts",
@@ -14,7 +14,9 @@
     "test": "node --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "lint": "biome check .",
-    "mobile:sync": "npm run build && cap sync"
+    "mobile:sync": "npm run build && cap sync",
+    "build:vercel": "node cloud/validate.mjs && npm run build",
+    "deploy:keys": "node cloud/keys.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/messaging": "9.0.0",
@@ -22,6 +24,8 @@
     "@capacitor/core": "9.2.1",
     "@capacitor/ios": "9.2.1",
     "@fontsource-variable/inter": "5.3.2",
+    "@supabase/supabase-js": "2.121.0",
+    "@vercel/functions": "4.0.7",
     "express": "5.3.0",
     "firebase": "13.5.1",
     "firebase-admin": "14.7.0",
@@ -34,6 +38,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@capacitor/cli": "9.2.1",
+    "@electric-sql/pglite": "0.6.4",
     "@playwright/test": "1.66.1",
     "@types/express": "5.0.6",
     "@types/node": "24.19.5",

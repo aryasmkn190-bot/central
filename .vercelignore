@@ -1,0 +1,8 @@
+.env*
+*.db*
+*.pem
+*service-account*.json
+android/
+ios/
+test-results/
+playwright-report/

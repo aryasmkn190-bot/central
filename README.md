@@ -2,6 +2,12 @@
 
 Central adalah aplikasi pengumuman satu arah untuk program dan komunitas. Admin membuat saluran, menulis judul dan isi, lalu memilih penerima, prioritas, dan pengiriman push. Anggota dapat mengikuti saluran, mencari, bereaksi, menyimpan, membagikan tautan, dan mengonfirmasi sudah membaca.
 
+## Deploy ke Vercel
+
+Mulai dari [panduan instalasi Supabase, Vercel dan Firebase](DEPLOY.md). Di Vercel, Central menggunakan fungsi Node di `api/[route].ts`, login kode email Supabase, PostgreSQL, Storage privat, dan pengiriman push lewat antrean. Anggota perlu masuk. Admin ditetapkan melalui SQL. Akun dan data contoh lokal tidak terbawa ke cloud.
+
+Langkah selanjutnya di README ini khusus untuk **demo lokal** dengan Express dan SQLite tanpa variabel Supabase. Kunci `npm run admin` hanya berlaku di demo.
+
 ## Menjalankan web
 
 Gunakan Node.js 24 LTS sesuai `.nvmrc` dan npm. Jalankan dari akar repositori.
@@ -58,7 +64,7 @@ npm run build
 npm run test:e2e
 ```
 
-Tes API memakai SQLite di memori. Playwright menjalankan hasil build di port 4217 dengan data uji terisolasi. Gunakan Chromium sistem di Linux atau pasang dengan `npx playwright install chromium`. Pengiriman ke penyedia push disimulasikan. Pengujian perangkat fisik tetap diperlukan.
+Tes API lokal memakai SQLite di memori. Pengujian cloud juga memakai PostgreSQL melalui PGlite dan Chromium dengan layanan eksternal simulasi. Pasang Chromium sebelum menjalankan tes. Playwright menjalankan hasil build di port 4217 dengan data uji terisolasi. Gunakan Chromium sistem di Linux atau pasang dengan `npx playwright install chromium`. Pengiriman ke penyedia push disimulasikan. Pengujian perangkat fisik tetap diperlukan.
 
 Di Codex Cloud, arahkan cache npm ke `/workspace/scratch/npm` dengan `npm_config_cache`. Untuk sinkronisasi platform jalankan `XDG_CONFIG_HOME=/workspace/scratch/config XDG_STATE_HOME=/workspace/scratch/state npm run mobile:sync`.
 

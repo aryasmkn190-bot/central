@@ -69,10 +69,10 @@ export function PostCard({ post: p, channel: c, act, go, toast, admin }: Props) 
         <button
           className="media"
           type="button"
-          aria-label="Perbesar foto Pulau Padar"
+          aria-label="Perbesar gambar"
           onClick={() => setDialog("foto")}
         >
-          <img src={p.image} alt="Perbukitan hijau dan teluk di Pulau Padar" />
+          <img src={p.image} alt={p.title} />
         </button>
       )}
       <div className="actions">
@@ -178,8 +178,8 @@ export function PostCard({ post: p, channel: c, act, go, toast, admin }: Props) 
         </Modal>
       )}
       {dialog === "foto" && (
-        <Modal title="Pulau Padar" close={close}>
-          <img className="full" src={p.image ?? ""} alt="Pulau Padar" />
+        <Modal title={p.title} close={close}>
+          <img className="full" src={p.image ?? ""} alt={p.title} />
         </Modal>
       )}
       {dialog === "bagikan" && (

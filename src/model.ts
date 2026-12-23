@@ -28,6 +28,7 @@ export type Feed = {
   posts: Post[];
   subscribed: boolean;
   nativeReady: boolean;
+  isAdmin?: boolean;
 };
 export function filteredPosts(feed: Feed, view: string, following: boolean, query: string) {
   const term = query.trim().toLowerCase();

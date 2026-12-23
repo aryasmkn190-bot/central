@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from "react";
+import { auth } from "./auth";
 import { request } from "./client";
 import type { Channel } from "./model";
 import { Modal } from "./ui";
@@ -15,6 +16,16 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(channels[0]?.id);
+  async function imageData(file: FormDataEntryValue | null) {
+    if (!(file instanceof File) || !file.size) return undefined;
+    if (file.size > 2097152) throw Error("Ukuran gambar maksimal 2 MB.");
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(Error("Gagal membaca gambar"));
+      reader.readAsDataURL(file);
+    });
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -42,6 +53,7 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
             title: values.get("title"),
             channelId: selected,
             text: values.get("text"),
+            image: await imageData(values.get("image")),
             broadcast: values.get("audience") === "all",
             important: values.has("important"),
             notify: values.has("notify"),
@@ -102,6 +114,12 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
               Isi pengumuman
               <textarea name="text" required maxLength={3000} rows={5} />
             </label>
+            {auth && (
+              <label>
+                Gambar opsional · Maksimal 2 MB
+                <input type="file" name="image" accept="image/png,image/jpeg,image/webp" />
+              </label>
+            )}
             <label>
               Penerima
               <select name="audience">
@@ -135,15 +153,17 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
                 {create ? "Kembali" : "Buat saluran baru"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                setAdmin("");
-                close();
-              }}
-            >
-              Keluar admin
-            </button>
+            {!auth && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdmin("");
+                  close();
+                }}
+              >
+                Keluar admin
+              </button>
+            )}
           </div>
         )}
       </form>

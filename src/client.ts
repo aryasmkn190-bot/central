@@ -1,4 +1,5 @@
 import { Capacitor } from "@capacitor/core";
+import { auth } from "./auth";
 export const native = Capacitor.isNativePlatform();
 const origin = import.meta.env.VITE_API_ORIGIN || "";
 function memberId() {
@@ -10,14 +11,20 @@ function memberId() {
   localStorage.setItem("central.id", id);
   return id;
 }
-const id = memberId();
+const id = auth ? "" : memberId();
+const installation =
+  localStorage.getItem("central.installation") || (auth ? crypto.randomUUID() : "");
+if (auth) localStorage.setItem("central.installation", installation);
 export async function request(path: string, body?: unknown, key?: string) {
+  const token = auth ? (await auth.getSession()).data.session?.access_token : id;
+  if (!token) throw Error("Silakan masuk kembali.");
   const res = await fetch(`${origin}/api/${path}`, {
     method: body ? "POST" : "GET",
     headers: {
-      Authorization: `Bearer ${id}`,
+      Authorization: `Bearer ${token}`,
+      ...(auth ? { "X-Installation": installation } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
-      ...(key ? { "X-Admin": key } : {}),
+      ...(key && !auth ? { "X-Admin": key } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -26,7 +33,7 @@ export async function request(path: string, body?: unknown, key?: string) {
       (
         {
           400: "Periksa isian Anda.",
-          403: "Kunci admin tidak valid.",
+          403: auth ? "Akses ditolak. Periksa peran akun." : "Kunci admin tidak valid.",
           409: "Nama saluran sudah ada.",
           503: "Firebase belum diatur oleh admin.",
         } as Record<number, string>
@@ -42,19 +49,26 @@ const messaging = async () => (await import("@capacitor-firebase/messaging")).Fi
 export async function initializePush(refresh: () => void) {
   if (!native) return;
   const plugin = await messaging();
-  await plugin.addListener("registered", ({ installationId }) => {
+  const registration = await plugin.addListener("registered", ({ installationId }) => {
     if (localStorage.getItem("push"))
       device({ fid: installationId })
         .then(refresh)
         .catch(() => localStorage.removeItem("push"));
   });
-  await plugin.addListener("notificationActionPerformed", ({ notification }) => {
+  const action = await plugin.addListener("notificationActionPerformed", ({ notification }) => {
     const data = notification.data as { post?: string };
     if (data?.post) location.hash = `post/${data.post}`;
     refresh();
   });
-  await plugin.addListener("notificationReceived", () => refresh());
-  if (localStorage.getItem("push")) await plugin.register();
+  const received = await plugin.addListener("notificationReceived", () => refresh());
+  const cleanup = () => Promise.all([registration.remove(), action.remove(), received.remove()]);
+  try {
+    if (localStorage.getItem("push")) await plugin.register();
+    return cleanup;
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }
 export async function togglePush(enable: boolean, ready: boolean) {
   if (native) {
