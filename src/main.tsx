@@ -20,10 +20,11 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  UserRound,
   WifiOff,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin";
 import {
@@ -34,6 +35,7 @@ import {
   extractPostId,
   getPushDiagnostics,
   initializePush,
+  isAndroidNative,
   native,
   onAndroidBack,
   openAndroidNotificationSettings,
@@ -44,6 +46,14 @@ import {
 } from "./client";
 import { type Channel, type Feed, filteredPosts } from "./model";
 import { PostCard } from "./PostCard";
+import {
+  emptyProfile,
+  loadDemoProfile,
+  profileFromUser,
+  profileInitials,
+  saveUserProfile,
+  type UserProfile,
+} from "./profile";
 import { Logo, Modal, Name, when } from "./ui";
 import "./style.css";
 
@@ -74,9 +84,23 @@ function rememberPendingPost(postId: string | null) {
   if (postId) sessionStorage.setItem(PENDING_POST_KEY, postId);
 }
 
+function AvatarBadge({ profile, email }: { profile: UserProfile; email: string | null }) {
+  if (profile.fullName) {
+    return (
+      <span className="avatarBadge" aria-hidden="true">
+        {profileInitials(profile.fullName, email)}
+      </span>
+    );
+  }
+  return <img className="avatar" src="/images/avatar.webp" alt="" />;
+}
+
 function Root() {
   const [account, setAccount] = useState<string | null>(null);
   const [accountId, setAccountId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<UserProfile>(() =>
+    auth ? { ...emptyProfile } : loadDemoProfile(),
+  );
   useEffect(() => {
     const initialHashPost = location.hash.startsWith("#post/")
       ? extractPostId(location.hash.slice(1))
@@ -91,6 +115,7 @@ function Root() {
       void ensurePushAccountOwner(nextOwner);
       setAccountId(session?.user.id ?? null);
       setAccount(session?.user.email ?? "");
+      setProfile(profileFromUser(session?.user));
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -107,10 +132,28 @@ function Root() {
       </main>
     );
   if (auth && !account) return <SignIn />;
-  return <App key={account ?? "demo"} email={account} ownerKey={accountId ?? account} />;
+  return (
+    <App
+      key={account ?? "demo"}
+      email={account}
+      ownerKey={accountId ?? account}
+      profile={profile}
+      setProfile={setProfile}
+    />
+  );
 }
 
-function App({ email, ownerKey }: { email: string | null; ownerKey: string | null }) {
+function App({
+  email,
+  ownerKey,
+  profile,
+  setProfile,
+}: {
+  email: string | null;
+  ownerKey: string | null;
+  profile: UserProfile;
+  setProfile: (next: UserProfile) => void;
+}) {
   const [feed, setFeed] = useState<Feed>({
     posts: [],
     channels: [],
@@ -131,6 +174,7 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
   const [notice, setNotice] = useState("");
   const [pushStatus, setPushStatus] = useState("");
   const [pushMessage, setPushMessage] = useState("");
+  const [pushStep, setPushStep] = useState("");
   const [pushDiag, setPushDiag] = useState<PushDiagnostics>({
     permission: "prompt",
     firebaseConfigured: true,
@@ -138,11 +182,18 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
     isAndroidNative: false,
   });
   const [promptDismissed, setPromptDismissed] = useState(false);
+  const [profileDismissed, setProfileDismissed] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<UserProfile>(profile);
+  const [profileError, setProfileError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const pending = useRef(0);
   const backState = useRef({ modal: "", drawer: false, query: "", view: "home" });
+
+  useEffect(() => {
+    setProfileDraft(profile);
+  }, [profile]);
 
   const toast = useCallback((message: string) => {
     setNotice(message);
@@ -299,7 +350,10 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
     setModal(id);
     setPushStatus("");
     setPushMessage("");
+    setPushStep("");
+    setProfileError("");
     if (id === "settings") void refreshPushDiagnostics();
+    if (id === "profile") setProfileDraft(profile);
   };
   async function act(action: string, id: string, value?: unknown, message?: string) {
     try {
@@ -310,6 +364,23 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
       toast((e as Error).message);
     }
   }
+  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setProfileError("");
+    try {
+      const saved = await saveUserProfile(profileDraft);
+      setProfile(saved);
+      setProfileDraft(saved);
+      close();
+      toast("Profil dan identitas diri diperbarui");
+    } catch (e) {
+      setProfileError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const { channels, posts } = feed;
   const following = channels.filter((c) => c.followed);
   const unread = posts.filter((p) => !p.seen);
@@ -340,8 +411,12 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
     !promptDismissed &&
     !feed.subscribed &&
     feed.nativeReady &&
-    pushDiag.firebaseConfigured &&
-    pushDiag.permission !== "denied";
+    pushDiag.firebaseConfigured;
+  const showProfilePrompt = auth && home && !status && !profileDismissed && !profile.fullName;
+  const displayName = profile.fullName || email || "Profil Saya";
+  const identitySummary = [profile.roleTitle, profile.unit, profile.identityNumber]
+    .filter(Boolean)
+    .join(" · ");
 
   function channelRow(c: Channel, detail = false) {
     return (
@@ -384,14 +459,16 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
       <header>
         <div className="container topline">
           <div className="brandbox">
-            <button
-              type="button"
-              aria-label="Menu"
-              className="mobile"
-              onClick={() => setDrawer(true)}
-            >
-              <Menu />
-            </button>
+            {!isAndroidNative && (
+              <button
+                type="button"
+                aria-label="Menu"
+                className="mobile"
+                onClick={() => setDrawer(true)}
+              >
+                <Menu />
+              </button>
+            )}
             <button type="button" className="brand" onClick={() => go("home")}>
               <img src="/central.svg" alt="" />
               Central
@@ -416,6 +493,16 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
             )}
           </div>
           <div className="account">
+            {isAndroidNative && (!auth || admin) && (
+              <button
+                type="button"
+                className="bell"
+                aria-label={admin ? "Buat pengumuman" : "Ruang Admin"}
+                onClick={() => open("admin")}
+              >
+                {admin ? <Plus size={22} /> : <ShieldCheck size={21} />}
+              </button>
+            )}
             <button
               type="button"
               className="bell"
@@ -432,15 +519,15 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
               className="profile"
               onClick={() => open("settings")}
             >
-              <img src="/images/avatar.webp" alt="" />
-              <span>Profil Saya</span>
+              <AvatarBadge profile={profile} email={email} />
+              <span>{profile.fullName || "Profil Saya"}</span>
               <ChevronDown size={16} />
             </button>
           </div>
         </div>
       </header>
       <div className="container layout">
-        {drawer && (
+        {!isAndroidNative && drawer && (
           <button
             type="button"
             className="shade"
@@ -448,53 +535,55 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
             onClick={() => setDrawer(false)}
           />
         )}
-        <aside className={drawer ? "shown" : ""}>
-          <nav>
-            {nav.map(([dest, label, Icon]) => (
+        {!isAndroidNative && (
+          <aside className={drawer ? "shown" : ""}>
+            <nav>
+              {nav.map(([dest, label, Icon]) => (
+                <button
+                  key={dest}
+                  type="button"
+                  className={view === dest && !search ? "active" : ""}
+                  onClick={() => go(dest)}
+                >
+                  <Icon size={21} />
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <section className="following">
+              <h3>Saluran diikuti</h3>
+              {following.slice(0, 5).map((c) => (
+                <button type="button" key={c.id} onClick={() => go(`channel/${c.id}`)}>
+                  <Logo channel={c} />
+                  <span className="truncate">{c.name}</span>
+                  {unread.some((p) => p.channelId === c.id) && <i />}
+                </button>
+              ))}
               <button
-                key={dest}
                 type="button"
-                className={view === dest && !search ? "active" : ""}
-                onClick={() => go(dest)}
+                className="expand"
+                onClick={() => go(following.length ? "channels" : "explore")}
               >
-                <Icon size={21} />
-                {label}
+                <span>
+                  <ChevronDown size={17} />
+                </span>
+                {following.length ? "Lihat semua" : "Jelajahi saluran"}
               </button>
-            ))}
-          </nav>
-          <section className="following">
-            <h3>Saluran diikuti</h3>
-            {following.slice(0, 5).map((c) => (
-              <button type="button" key={c.id} onClick={() => go(`channel/${c.id}`)}>
-                <Logo channel={c} />
-                <span className="truncate">{c.name}</span>
-                {unread.some((p) => p.channelId === c.id) && <i />}
+            </section>
+            <div className="asidebottom">
+              {(!auth || admin) && (
+                <button type="button" onClick={() => open("admin")}>
+                  {admin ? <Plus size={20} /> : <ShieldCheck size={20} />}
+                  {admin ? "Buat pengumuman" : "Ruang Admin"}
+                </button>
+              )}
+              <button type="button" onClick={() => open("settings")}>
+                <Settings size={20} />
+                Pengaturan
               </button>
-            ))}
-            <button
-              type="button"
-              className="expand"
-              onClick={() => go(following.length ? "channels" : "explore")}
-            >
-              <span>
-                <ChevronDown size={17} />
-              </span>
-              {following.length ? "Lihat semua" : "Jelajahi saluran"}
-            </button>
-          </section>
-          <div className="asidebottom">
-            {(!auth || admin) && (
-              <button type="button" onClick={() => open("admin")}>
-                {admin ? <Plus size={20} /> : <ShieldCheck size={20} />}
-                {admin ? "Buat pengumuman" : "Ruang Admin"}
-              </button>
-            )}
-            <button type="button" onClick={() => open("settings")}>
-              <Settings size={20} />
-              Pengaturan
-            </button>
-          </div>
-        </aside>
+            </div>
+          </aside>
+        )}
         <main>
           {home ? (
             <div className="tabs">
@@ -541,6 +630,27 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
             <div role="status" className="card statusBanner">
               <WifiOff size={18} />
               <span>Anda sedang offline. Menampilkan data terakhir yang tersimpan.</span>
+            </div>
+          )}
+          {showProfilePrompt && (
+            <div className="card pushBanner">
+              <UserRound size={20} />
+              <div>
+                <strong>Lengkapi profil &amp; identitas diri</strong>
+                <small>Tambahkan nama lengkap, unit, dan identitas agar akun mudah dikenali.</small>
+              </div>
+              <div className="pushBannerActions">
+                <button type="button" className="blue" onClick={() => open("profile")}>
+                  Lengkapi
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup ajakan profil"
+                  onClick={() => setProfileDismissed(true)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
           )}
           {showNativePushPrompt && (
@@ -671,14 +781,22 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
       </div>
       {modal === "settings" && (
         <Modal title="Pengaturan" close={close}>
-          <div className="identity">
-            <img className="avatar" src="/images/avatar.webp" alt="" />
-            <span>
-              {email ?? "Profil Saya"}
-              <small>
-                {admin ? "Administrator" : auth ? "Anggota" : "Anggota tamu · Perangkat ini"}
-              </small>
-            </span>
+          <div className="profileCard">
+            <div className="identity">
+              <AvatarBadge profile={profile} email={email} />
+              <span>
+                <span className="truncate">{displayName}</span>
+                <small>
+                  {admin ? "Administrator" : auth ? "Anggota" : "Anggota tamu · Perangkat ini"}
+                  {profile.fullName && email ? ` · ${email}` : ""}
+                </small>
+                {identitySummary && <small>{identitySummary}</small>}
+              </span>
+            </div>
+            <button type="button" className="secondary" onClick={() => open("profile")}>
+              <UserRound size={17} />
+              Ubah profil &amp; identitas diri
+            </button>
           </div>
           <h3>Notifikasi push</h3>
           <p>
@@ -706,28 +824,43 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
             disabled={busy}
             className="primary"
             onClick={async () => {
+              const targetEnable = !feed.subscribed;
               setBusy(true);
               setPushStatus("");
               setPushMessage("");
+              setPushStep(targetEnable ? "Mengaktifkan…" : "Menonaktifkan…");
               try {
-                await togglePush(!feed.subscribed, feed.nativeReady, ownerKey);
+                await togglePush(targetEnable, feed.nativeReady, ownerKey, (step) =>
+                  setPushStep(step),
+                );
                 await refresh();
                 await refreshPushDiagnostics();
                 setPushMessage(
-                  feed.subscribed
-                    ? "Notifikasi dinonaktifkan untuk akun ini."
-                    : "Permintaan aktivasi notifikasi diproses.",
+                  targetEnable
+                    ? "Notifikasi aktif untuk akun Anda di perangkat ini."
+                    : "Notifikasi dinonaktifkan untuk akun ini.",
                 );
               } catch (e) {
-                setPushStatus((e as Error).message);
+                setPushStatus((e as Error).message || "Gagal memperbarui pengaturan notifikasi.");
                 await refreshPushDiagnostics();
               } finally {
+                setPushStep("");
                 setBusy(false);
               }
             }}
           >
-            {feed.subscribed ? "Nonaktifkan notifikasi" : "Aktifkan notifikasi"}
+            {busy && pushStep
+              ? pushStep
+              : feed.subscribed
+                ? "Nonaktifkan notifikasi"
+                : "Aktifkan notifikasi"}
           </button>
+          {pushMessage && (
+            <p role="status" className="okText">
+              {pushMessage}
+            </p>
+          )}
+          {pushStatus && <p role="alert">{pushStatus}</p>}
           {feed.subscribed && (!native || feed.nativeReady) && (
             <button
               type="button"
@@ -737,12 +870,14 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
                 setBusy(true);
                 setPushStatus("");
                 setPushMessage("");
+                setPushStep("Mengirim uji…");
                 try {
                   await sendTestPush(feed.nativeReady);
                   setPushMessage("Notifikasi uji dikirim ke perangkat ini.");
                 } catch (e) {
                   setPushStatus((e as Error).message);
                 } finally {
+                  setPushStep("");
                   setBusy(false);
                 }
               }}
@@ -759,12 +894,6 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
               Pengaturan notifikasi Android
             </button>
           )}
-          {pushMessage && (
-            <p role="status" className="okText">
-              {pushMessage}
-            </p>
-          )}
-          {pushStatus && <p role="alert">{pushStatus}</p>}
           {(!auth || admin) && (
             <button className="blue" type="button" onClick={() => open("admin")}>
               Ruang Admin <ChevronRight size={15} />
@@ -790,6 +919,80 @@ function App({ email, ownerKey }: { email: string | null; ownerKey: string | nul
               Keluar dari akun
             </button>
           )}
+        </Modal>
+      )}
+      {modal === "profile" && (
+        <Modal title="Profil & Identitas Diri" close={() => open("settings")}>
+          <form onSubmit={handleProfileSubmit}>
+            <label>
+              Nama lengkap
+              <input
+                required
+                maxLength={80}
+                autoComplete="name"
+                placeholder="Masukkan nama lengkap"
+                value={profileDraft.fullName}
+                onChange={(e) => setProfileDraft({ ...profileDraft, fullName: e.target.value })}
+              />
+            </label>
+            <label>
+              Nomor identitas (NIS / NIP / ID Anggota)
+              <input
+                maxLength={40}
+                placeholder="Opsional"
+                value={profileDraft.identityNumber}
+                onChange={(e) =>
+                  setProfileDraft({ ...profileDraft, identityNumber: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              Unit / Kelas / Instansi
+              <input
+                maxLength={60}
+                placeholder="Contoh: XII RPL 1 / Tata Usaha"
+                value={profileDraft.unit}
+                onChange={(e) => setProfileDraft({ ...profileDraft, unit: e.target.value })}
+              />
+            </label>
+            <label>
+              Peran / Jabatan
+              <input
+                maxLength={60}
+                placeholder="Contoh: Siswa / Guru / Koordinator"
+                value={profileDraft.roleTitle}
+                onChange={(e) => setProfileDraft({ ...profileDraft, roleTitle: e.target.value })}
+              />
+            </label>
+            <label>
+              Nomor Telepon / WhatsApp
+              <input
+                maxLength={24}
+                type="tel"
+                inputMode="tel"
+                placeholder="Contoh: 0812xxxxxxxx"
+                value={profileDraft.phone}
+                onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })}
+              />
+            </label>
+            <label>
+              Catatan / Bio singkat
+              <textarea
+                maxLength={160}
+                rows={3}
+                placeholder="Opsional"
+                value={profileDraft.bio}
+                onChange={(e) => setProfileDraft({ ...profileDraft, bio: e.target.value })}
+              />
+            </label>
+            {profileError && <p role="alert">{profileError}</p>}
+            <button type="submit" disabled={busy} className="primary">
+              {busy ? "Menyimpan…" : "Simpan profil"}
+            </button>
+            <button type="button" className="blue" onClick={() => open("settings")}>
+              Kembali ke Pengaturan
+            </button>
+          </form>
         </Modal>
       )}
       {modal === "filter" && (

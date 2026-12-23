@@ -3,6 +3,7 @@ import { auth } from "./auth";
 
 export function SignIn() {
   const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +38,14 @@ export function SignIn() {
         return;
       }
       if (result.error) throw result.error;
-      if (!code) {
+      if (code) {
+        const trimmedName = fullName.trim().slice(0, 80);
+        if (trimmedName) {
+          await auth.updateUser({
+            data: { full_name: trimmedName, profile_completed: true },
+          });
+        }
+      } else {
         cooldown();
         setSent(true);
       }
@@ -71,18 +79,31 @@ export function SignIn() {
             : "Ikuti saluran dan terima pengumuman program di semua perangkat Anda."}
         </p>
         {sent ? (
-          <label>
-            Kode verifikasi
-            <input
-              key={retryAt}
-              maxLength={10}
-              required
-              name="code"
-              autoComplete="one-time-code"
-              inputMode="numeric"
-              pattern="[0-9]{6,10}"
-            />
-          </label>
+          <>
+            <label>
+              Kode verifikasi
+              <input
+                key={retryAt}
+                maxLength={10}
+                required
+                name="code"
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                pattern="[0-9]{6,10}"
+              />
+            </label>
+            <label>
+              Nama lengkap (opsional untuk akun baru)
+              <input
+                maxLength={80}
+                name="fullName"
+                autoComplete="name"
+                placeholder="Nama lengkap Anda"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </label>
+          </>
         ) : (
           <label>
             Alamat email

@@ -50,15 +50,30 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(5000);
   const email = "member@example.org";
-  const user = { email, id: randomUUID(), aud: "authenticated", role: "authenticated" };
+  const user: {
+    email: string;
+    id: string;
+    aud: string;
+    role: string;
+    user_metadata: Record<string, unknown>;
+  } = { email, id: randomUUID(), aud: "authenticated", role: "authenticated", user_metadata: {} };
   const token = randomUUID();
   let requests = 0;
+  let profileUpdates = 0;
   await page.route(`${origin}/**`, async (route) => {
     const req = route.request();
     const isVerify = req.url().includes("/verify");
+    const isUserUpdate = req.url().endsWith("/auth/v1/user") && req.method() === "PUT";
     if (req.url().includes("/otp")) requests++;
     if (isVerify && req.postDataJSON().token !== "12345678") {
       await route.fulfill({ status: 403, json: { message: "Expired" } });
+      return;
+    }
+    if (isUserUpdate) {
+      profileUpdates++;
+      const body = req.postDataJSON() as { data?: Record<string, unknown> };
+      user.user_metadata = { ...user.user_metadata, ...(body.data ?? {}) };
+      await route.fulfill({ json: user });
       return;
     }
     const json = isVerify
@@ -108,6 +123,15 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel("Profil dan pengaturan").click();
   assert.equal(await page.getByText("Ruang Admin").count(), 0);
+  await page.getByRole("button", { name: "Ubah profil & identitas diri" }).click();
+  await page.getByLabel("Nama lengkap").fill("Budi Santoso");
+  await page.getByLabel("Nomor identitas (NIS / NIP / ID Anggota)").fill("2026001");
+  await page.getByLabel("Unit / Kelas / Instansi").fill("XII RPL 1");
+  await page.getByRole("button", { name: "Simpan profil" }).click();
+  await page.getByText("Budi Santoso").first().waitFor();
+  assert.equal(profileUpdates, 1);
+  await page.getByLabel("Profil dan pengaturan").click();
+  await page.getByText("XII RPL 1 · 2026001").waitFor();
   await page.getByText("Keluar dari akun").click();
   await page.getByLabel("Alamat email").waitFor();
 });

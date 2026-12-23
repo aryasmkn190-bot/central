@@ -55,6 +55,7 @@ button {
 }
 button:disabled {
   cursor: default;
+  opacity: 0.6;
 }
 button:hover:not(:disabled),
 a:hover,
@@ -218,10 +219,28 @@ i {
   font-size: 14px;
 }
 .profile img,
-.avatar {
+.avatar,
+.avatarBadge {
   border-radius: 50%;
   width: 38px;
   height: 38px;
+}
+.avatarBadge {
+  background: var(--blue);
+  color: white;
+  display: inline-grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  flex: none;
+  letter-spacing: 0.02em;
+}
+.profileCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 .profile svg {
   color: #636e82;
@@ -712,11 +731,17 @@ h1 {
 dialog {
   width: min(92vw, 440px);
   max-height: 86dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 0;
   color: inherit;
   border-radius: 20px;
   padding: 25px;
   box-shadow: 0 20px 60px #10183022;
+}
+dialog > * {
+  flex-shrink: 0;
 }
 dialog::backdrop,
 .shade {
@@ -969,7 +994,7 @@ dialog:has(.full) {
     flex: 1;
   }
   .rail,
-  .profile span,
+  .profile span:not(.avatarBadge),
   .profile svg {
     display: none;
   }
@@ -1018,9 +1043,11 @@ dialog:has(.full) {
   .divider {
     display: none;
   }
-  .profile img {
+  .profile img,
+  .profile .avatarBadge {
     width: 33px;
     height: 33px;
+    font-size: 12.5px;
   }
   aside {
     position: fixed;
