@@ -1029,6 +1029,14 @@ function App({
               {admin ? "Panel Admin" : "Ruang Admin"} <ChevronRight size={15} />
             </button>
           )}
+          <a
+            className="privacyLink"
+            href="https://central.bergerak.space/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Kebijakan Privasi
+          </a>
           {auth && (
             <button
               type="button"

@@ -311,6 +311,14 @@ export function SignIn() {
             )}
           </form>
 
+          <a
+            className="privacyLink"
+            href="https://central.bergerak.space/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Kebijakan Privasi
+          </a>
           <footer className="loginTrust">
             <ShieldCheck size={15} />
             <span>Autentikasi aman melalui verifikasi email OTP</span>
@@ -408,6 +416,14 @@ export function SignIn() {
           </>
         )}
       </form>
+      <a
+        className="privacyLink"
+        href="https://central.bergerak.space/privacy"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Kebijakan Privasi
+      </a>
     </main>
   );
 }
