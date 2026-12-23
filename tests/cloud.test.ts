@@ -36,6 +36,7 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
   assert.equal(((await inspect()).check_table_access as string[]).length, 7);
   await pg.exec(readFileSync("supabase/migrations/002_hardening.sql", "utf8"));
   await pg.exec(readFileSync("supabase/migrations/003_admin_comments_profiles.sql", "utf8"));
+  await pg.exec(readFileSync("supabase/migrations/004_fcm_token_support.sql", "utf8"));
   await t.test("inventaris, RLS, izin RPC dan batas gambar privat", async () => {
     const report = await inspect();
     assert.deepEqual(report.central_tables, [
@@ -258,9 +259,16 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     await call(member, "action", create, 400);
     await call(member, "dispatch", {}, 403);
     await call(member, "action", { action: "device", value: { fid: "a".repeat(22) } }, 503);
+    const sampleToken = `fcmTest1234:APA91b${"a".repeat(90)}`;
+    await call(member, "action", { action: "device", value: { token: sampleToken } }, 503);
+    await call(member, "action", { action: "device", value: { token: "short" } }, 400);
     assert.equal(
       (await call(member, "action", { action: "testPush", value: { fid: "a".repeat(22) } }, 503))
         .ok,
+      false,
+    );
+    assert.equal(
+      (await call(member, "action", { action: "testPush", value: { token: sampleToken } }, 503)).ok,
       false,
     );
     assert.equal(
@@ -370,6 +378,61 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     await call(member, "action", { action: "follow", id, value: false });
     assert.equal((await call(member, "feed")).posts.length, 2);
   });
+  await t.test(
+    "token FCM standar disimpan, dipindahkan lintas akun, dan dicabut bersih",
+    async () => {
+      const fcmToken = `cX9abc12345:APA91b${"x".repeat(100)}`;
+      const deviceA = randomUUID();
+      const deviceB = randomUUID();
+      await pg.query("select public.central_write($1,$2,$3)", [
+        member,
+        deviceA,
+        JSON.stringify({ action: "device", value: { token: fcmToken } }),
+      ]);
+      await pg.exec("reset role");
+      const firstOwner = (
+        await pg.query<{ member: string; destination: string }>(
+          "select member, destination from central.devices where destination=$1",
+          [fcmToken],
+        )
+      ).rows;
+      assert.equal(firstOwner.length, 1);
+      assert.equal(firstOwner[0].member, member);
+      assert.equal(firstOwner[0].destination, fcmToken);
+      await pg.exec("set role service_role");
+
+      // Account switch on the same Android device moves ownership without duplication
+      await pg.query("select public.central_write($1,$2,$3)", [
+        guest,
+        deviceB,
+        JSON.stringify({ action: "device", value: { token: fcmToken } }),
+      ]);
+      await pg.exec("reset role");
+      const switched = (
+        await pg.query<{ member: string; installation: string }>(
+          "select member, installation from central.devices where destination=$1",
+          [fcmToken],
+        )
+      ).rows;
+      assert.equal(switched.length, 1);
+      assert.equal(switched[0].member, guest);
+      assert.equal(switched[0].installation, deviceB);
+      await pg.exec("set role service_role");
+
+      // Logout removes the device
+      await pg.query("select public.central_write($1,$2,$3)", [
+        guest,
+        deviceB,
+        JSON.stringify({ action: "device", value: null }),
+      ]);
+      await pg.exec("reset role");
+      const remaining = (
+        await pg.query("select 1 from central.devices where destination=$1", [fcmToken])
+      ).rows;
+      assert.equal(remaining.length, 0);
+      await pg.exec("set role service_role");
+    },
+  );
   await t.test(
     "hanya admin dapat mengunggah gambar, tautan privat dibatasi sesuai penerima",
     async () => {

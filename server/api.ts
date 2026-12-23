@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
 import { z } from "zod";
-import { expiredDestination } from "../cloud/address.mjs";
+import { expiredDestination, isNativeAddress } from "../cloud/address.mjs";
 import { reactions } from "../src/model.ts";
 import { hash } from "./database.ts";
 import { address, flush, nativeReady, sendTest, vapid } from "./push.ts";
@@ -520,7 +520,7 @@ export function api(
       return res.json({ id: data.id });
     }
     if (data.action === "testPush") {
-      if ("fid" in data.value && !nativeReady) return res.sendStatus(503);
+      if (isNativeAddress(data.value) && !nativeReady) return res.sendStatus(503);
       if (!allowTest(m)) return res.sendStatus(429);
       const serialized = JSON.stringify(data.value);
       db.prepare("DELETE FROM devices WHERE address=? AND member<>?").run(serialized, m);
@@ -542,7 +542,7 @@ export function api(
       return res.json({ ok: true });
     }
     if (data.action === "device") {
-      if (data.value && "fid" in data.value && !nativeReady) return res.sendStatus(503);
+      if (data.value && isNativeAddress(data.value) && !nativeReady) return res.sendStatus(503);
       if (data.value)
         db.prepare("DELETE FROM devices WHERE address=? AND member<>?").run(
           JSON.stringify(data.value),

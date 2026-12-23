@@ -18,12 +18,17 @@ const provider = z
     );
   });
 export const address = z.union([
+  z.object({ token: z.string().regex(/^[a-zA-Z0-9_.:-]{64,512}$/) }),
   z.object({ fid: z.string().regex(/^[a-zA-Z0-9_-]{22}$/) }),
   z.object({
     endpoint: provider,
     keys: z.object({ auth: z.string().base64url(), p256dh: z.string().base64url() }),
   }),
 ]);
+
+export function isNativeAddress(value) {
+  return !!value && typeof value === "object" && ("token" in value || "fid" in value);
+}
 
 export function expiredDestination(error) {
   return (

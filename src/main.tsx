@@ -49,6 +49,7 @@ import {
   isAndroidNative,
   native,
   onAndroidBack,
+  openAndroidAppSettings,
   openAndroidNotificationSettings,
   type PushDiagnostics,
   request,
@@ -236,6 +237,7 @@ function App({
     permission: "prompt",
     firebaseConfigured: true,
     osNotificationsEnabled: false,
+    channelBlocked: false,
     isAndroidNative: false,
   });
   const [promptDismissed, setPromptDismissed] = useState(false);
@@ -961,10 +963,16 @@ function App({
             {native && pushDiag.firebaseConfigured && !feed.nativeReady && (
               <small>Layanan pengiriman Firebase belum diaktifkan di server.</small>
             )}
+            {pushDiag.isAndroidNative && pushDiag.channelBlocked && (
+              <small>
+                Saluran notifikasi Pengumuman Central dimatikan di sistem Android. Buka pengaturan
+                notifikasi Android untuk mengaktifkannya kembali.
+              </small>
+            )}
             {pushDiag.isAndroidNative && feed.subscribed && (
               <small>
                 Jika notifikasi tertunda saat layar mati (khusus Samsung/Xiaomi/OPPO), atur Baterai
-                aplikasi Central ke “Tidak dibatasi” di pengaturan Android.
+                aplikasi Central ke “Tidak dibatasi” di pengaturan aplikasi Android.
               </small>
             )}
           </div>
@@ -1035,13 +1043,22 @@ function App({
             </button>
           )}
           {pushDiag.isAndroidNative && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => void openAndroidNotificationSettings()}
-            >
-              Pengaturan notifikasi Android
-            </button>
+            <>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void openAndroidNotificationSettings()}
+              >
+                Pengaturan notifikasi Android
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => void openAndroidAppSettings()}
+              >
+                Pengaturan aplikasi &amp; baterai
+              </button>
+            </>
           )}
           {(!auth || admin) && (
             <button className="blue" type="button" onClick={() => open("admin")}>

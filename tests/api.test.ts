@@ -134,6 +134,22 @@ test("Web Push mempertahankan kunci, membatasi penyedia, mencoba ulang dan mengh
   assert.equal(db.prepare("SELECT * FROM queue").all().length, 0);
 });
 
+test("token FCM yang dicabut di Firebase dihapus bersama antrean perangkatnya", async (t) => {
+  const { db, admin, publish } = await fixture(t);
+  db.prepare("INSERT INTO members VALUES(?)").run("phone");
+  db.prepare("INSERT INTO devices VALUES(?,?)").run(
+    "phone",
+    JSON.stringify({ token: `fcm1234:APA91b${"a".repeat(90)}` }),
+  );
+  await admin("admin", publish);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM queue").get()?.n, 1);
+  await flush(db, async () => {
+    throw Object.assign(Error(), { code: "messaging/registration-token-not-registered" });
+  });
+  for (const table of ["devices", "queue"])
+    assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 0);
+});
+
 test("FID yang dicabut di Firebase dihapus bersama antrean perangkatnya", async (t) => {
   const { db, admin, publish } = await fixture(t);
   db.prepare("INSERT INTO members VALUES(?)").run("phone");
@@ -177,6 +193,11 @@ test("testPush memvalidasi autentikasi, alamat, pembatasan laju, dan kedaluwarsa
     400,
   );
   await a("action", { action: "testPush", value: { fid: "a".repeat(22) } }, 503);
+  await a(
+    "action",
+    { action: "testPush", value: { token: `fcm1234:APA91b${"a".repeat(90)}` } },
+    503,
+  );
   await a("action", { action: "testPush", value: webSub }, 200);
   assert.equal(calls, 1);
   assert.equal((await a("feed")).subscribed, true);

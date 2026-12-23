@@ -185,10 +185,25 @@ public class CentralNativePlugin extends Plugin {
         }
 
         boolean notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled();
+        boolean channelBlocked = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager != null) {
+                NotificationChannel alerts = manager.getNotificationChannel(CHANNEL_ALERTS);
+                NotificationChannel important = manager.getNotificationChannel(CHANNEL_IMPORTANT);
+                if (
+                    (alerts != null && alerts.getImportance() == NotificationManager.IMPORTANCE_NONE) ||
+                    (important != null && important.getImportance() == NotificationManager.IMPORTANCE_NONE)
+                ) {
+                    channelBlocked = true;
+                }
+            }
+        }
 
         JSObject result = new JSObject();
         result.put("firebaseConfigured", firebaseConfigured);
         result.put("notificationsEnabled", notificationsEnabled);
+        result.put("channelBlocked", channelBlocked);
         result.put("sdkInt", Build.VERSION.SDK_INT);
         call.resolve(result);
     }
@@ -247,6 +262,20 @@ public class CentralNativePlugin extends Plugin {
             } catch (Exception err) {
                 call.reject("Tidak dapat membuka pengaturan notifikasi Android.", err);
             }
+        }
+    }
+
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Context context = getContext();
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.fromParts("package", context.getPackageName(), null));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(intent);
+            call.resolve();
+        } catch (Exception err) {
+            call.reject("Tidak dapat membuka pengaturan aplikasi Android.", err);
         }
     }
 

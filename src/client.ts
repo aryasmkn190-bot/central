@@ -4,6 +4,7 @@ import { auth } from "./auth";
 type NativeStatus = {
   firebaseConfigured: boolean;
   notificationsEnabled: boolean;
+  channelBlocked?: boolean;
   sdkInt: number;
 };
 
@@ -12,6 +13,7 @@ type CentralNativePlugin = {
   getInstallationId(): Promise<{ installationId: string | null }>;
   consumeLaunchPost(): Promise<{ post: string | null }>;
   openNotificationSettings(): Promise<void>;
+  openAppSettings(): Promise<void>;
   showForegroundNotification(options: {
     post?: string;
     title: string;
@@ -118,6 +120,7 @@ export async function request(path: string, body?: unknown, key?: string) {
           409: "Nama saluran sudah ada.",
           410: "Registrasi perangkat kedaluwarsa. Aktifkan ulang notifikasi.",
           429: "Tunggu sebentar sebelum mengirim uji notifikasi lagi.",
+          502: "Server belum berhasil mengirim ke Firebase. Coba lagi sebentar.",
           503: "Layanan belum siap. Hubungi admin jika masalah berlanjut.",
         } as Record<number, string>
       )[res.status] ?? "Permintaan gagal. Coba lagi.",
@@ -182,17 +185,42 @@ async function ensureChannels(plugin: MessagingPlugin) {
   }
 }
 
-async function registerNative(plugin: MessagingPlugin) {
-  await ensureChannels(plugin);
-  await withTimeout(
-    plugin.register(),
-    15000,
-    "Registrasi Firebase terlalu lama. Periksa koneksi internet Anda.",
-  );
+type NativePushAddress = { token: string } | { fid: string };
+
+function isExpectedNativeAddress(value: unknown): value is NativePushAddress {
+  if (!value || typeof value !== "object") return false;
+  if (isAndroidNative) {
+    return "token" in value && typeof (value as { token?: unknown }).token === "string";
+  }
+  return "fid" in value && typeof (value as { fid?: unknown }).fid === "string";
 }
 
-async function obtainNativeFid(plugin: MessagingPlugin): Promise<string> {
+async function unregisterNative(plugin: MessagingPlugin) {
+  if (isAndroidNative) {
+    await plugin.deleteToken().catch(() => {});
+  } else {
+    await plugin.unregister().catch(() => {});
+  }
+}
+
+async function obtainNativeAddress(plugin: MessagingPlugin): Promise<NativePushAddress> {
   await ensureChannels(plugin);
+  if (isAndroidNative) {
+    const result = await withTimeout(
+      plugin.getToken(),
+      15000,
+      "Registrasi Firebase terlalu lama. Pastikan Google Play Services dan koneksi internet aktif.",
+    );
+    const token = result.token?.trim();
+    if (!token || token.length < 64) {
+      throw Error(
+        "Perangkat belum menerima token notifikasi dari Firebase. Pastikan Google Play Services aktif lalu coba lagi.",
+      );
+    }
+    const addr: NativePushAddress = { token };
+    activeAddress = addr;
+    return addr;
+  }
 
   let resolvedFid: string | null = null;
   let resolveFid!: (fid: string) => void;
@@ -214,28 +242,20 @@ async function obtainNativeFid(plugin: MessagingPlugin): Promise<string> {
       15000,
       "Registrasi Firebase terlalu lama. Periksa koneksi internet Anda.",
     );
-    if (resolvedFid) return resolvedFid;
+    if (resolvedFid) return { fid: resolvedFid };
     const cachedFid =
       activeAddress && typeof activeAddress === "object" && "fid" in activeAddress
         ? String((activeAddress as { fid: string }).fid)
         : null;
     try {
-      return await withTimeout(
+      const fid = await withTimeout(
         fidPromise,
         8000,
-        "Perangkat belum menerima ID notifikasi dari Firebase. Pastikan Google Play Services dan koneksi internet aktif.",
+        "Perangkat belum menerima ID notifikasi dari Firebase. Pastikan koneksi internet aktif.",
       );
+      return { fid };
     } catch (error) {
-      if (isAndroidNative) {
-        const direct = await CentralNative.getInstallationId().catch(() => ({
-          installationId: null,
-        }));
-        if (direct.installationId && /^[a-zA-Z0-9_-]{22}$/.test(direct.installationId)) {
-          activeAddress = { fid: direct.installationId };
-          return direct.installationId;
-        }
-      }
-      if (cachedFid) return cachedFid;
+      if (cachedFid) return { fid: cachedFid };
       throw error;
     }
   } finally {
@@ -281,7 +301,7 @@ export async function ensurePushAccountOwner(owner: string | null) {
   if (native) {
     try {
       const { plugin } = await loadMessaging();
-      await plugin.unregister().catch(() => {});
+      await unregisterNative(plugin);
       await plugin.removeAllDeliveredNotifications().catch(() => {});
     } catch {
       // Ignore cleanup errors when native Firebase is not configured.
@@ -304,7 +324,7 @@ export async function disablePushOnLogout(subscribed: boolean) {
     if (native) {
       try {
         const { plugin } = await loadMessaging();
-        if (hadPush) await plugin.unregister().catch(() => {});
+        if (hadPush) await unregisterNative(plugin);
         await plugin.removeAllDeliveredNotifications().catch(() => {});
       } catch {
         // Ignore when google-services.json is absent.
@@ -340,7 +360,24 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
     refresh();
   };
 
+  const tokenHandle = await plugin.addListener("tokenReceived", ({ token }) => {
+    const normalized = token?.trim();
+    if (!normalized) return;
+    activeAddress = { token: normalized };
+    if (
+      isAndroidNative &&
+      localStorage.getItem(PUSH_FLAG_KEY) === "1" &&
+      !logoutInProgress &&
+      !explicitRegistrationInProgress
+    ) {
+      device({ token: normalized })
+        .then(refresh)
+        .catch(() => {});
+    }
+  });
+
   const registration = await plugin.addListener("registered", ({ installationId }) => {
+    if (isAndroidNative || !installationId) return;
     activeAddress = { fid: installationId };
     if (
       localStorage.getItem(PUSH_FLAG_KEY) === "1" &&
@@ -390,6 +427,7 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
 
   const cleanup = () =>
     Promise.all([
+      tokenHandle.remove(),
       registration.remove(),
       unregistered.remove(),
       action.remove(),
@@ -407,8 +445,19 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
       if (isAndroidNative) {
         const status = await CentralNative.getStatus().catch(() => null);
         if (status && (!status.firebaseConfigured || !status.notificationsEnabled)) return cleanup;
+        const addr = await obtainNativeAddress(plugin).catch(() => null);
+        if (addr && !logoutInProgress && !explicitRegistrationInProgress) {
+          await device(addr)
+            .then(refresh)
+            .catch(() => {});
+        }
+      } else {
+        await withTimeout(
+          plugin.register(),
+          15000,
+          "Registrasi Firebase terlalu lama. Periksa koneksi internet Anda.",
+        ).catch(() => {});
       }
-      await registerNative(plugin).catch(() => {});
     }
     return cleanup;
   } catch (error) {
@@ -435,9 +484,9 @@ export async function ensureNativePushRegistered(ready: boolean, owner?: string 
 
       explicitRegistrationInProgress = true;
       try {
-        const fid = await obtainNativeFid(plugin);
-        await device({ fid });
-        activeAddress = { fid };
+        const addr = await obtainNativeAddress(plugin);
+        await device(addr);
+        activeAddress = addr;
         localStorage.setItem(PUSH_FLAG_KEY, "1");
         localStorage.removeItem(PUSH_OPTOUT_KEY);
         if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
@@ -469,7 +518,7 @@ export async function togglePush(
       localStorage.removeItem(PUSH_OWNER_KEY);
       activeAddress = null;
       await device(null);
-      await plugin.unregister().catch(() => {});
+      await unregisterNative(plugin);
       await plugin.removeAllDeliveredNotifications().catch(() => {});
       return;
     }
@@ -518,10 +567,10 @@ export async function togglePush(
     explicitRegistrationInProgress = true;
     try {
       onStep?.("Mendaftarkan perangkat…");
-      const fid = await obtainNativeFid(plugin);
+      const addr = await obtainNativeAddress(plugin);
       onStep?.("Menyimpan ke server…");
-      await device({ fid });
-      activeAddress = { fid };
+      await device(addr);
+      activeAddress = addr;
       localStorage.setItem(PUSH_FLAG_KEY, "1");
       localStorage.removeItem(PUSH_OPTOUT_KEY);
       if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
@@ -575,6 +624,7 @@ export type PushDiagnostics = {
   permission: "granted" | "denied" | "prompt" | "unsupported";
   firebaseConfigured: boolean;
   osNotificationsEnabled: boolean;
+  channelBlocked: boolean;
   isAndroidNative: boolean;
 };
 
@@ -586,9 +636,15 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
       ? await CentralNative.getStatus().catch(() => ({
           firebaseConfigured: false,
           notificationsEnabled: false,
+          channelBlocked: false,
           sdkInt: 0,
         }))
-      : { firebaseConfigured: true, notificationsEnabled: perm.receive === "granted", sdkInt: 0 };
+      : {
+          firebaseConfigured: true,
+          notificationsEnabled: perm.receive === "granted",
+          channelBlocked: false,
+          sdkInt: 0,
+        };
 
     const permission =
       perm.receive === "granted"
@@ -603,6 +659,7 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
       permission,
       firebaseConfigured: nativeStatus.firebaseConfigured,
       osNotificationsEnabled: nativeStatus.notificationsEnabled,
+      channelBlocked: Boolean(nativeStatus.channelBlocked),
       isAndroidNative,
     };
   }
@@ -617,6 +674,7 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
       permission: "unsupported",
       firebaseConfigured: true,
       osNotificationsEnabled: false,
+      channelBlocked: false,
       isAndroidNative: false,
     };
   }
@@ -625,6 +683,7 @@ export async function getPushDiagnostics(): Promise<PushDiagnostics> {
     permission: webPerm === "granted" ? "granted" : webPerm === "denied" ? "denied" : "prompt",
     firebaseConfigured: true,
     osNotificationsEnabled: webPerm === "granted",
+    channelBlocked: false,
     isAndroidNative: false,
   };
 }
@@ -634,14 +693,18 @@ export async function openAndroidNotificationSettings() {
   await CentralNative.openNotificationSettings();
 }
 
+export async function openAndroidAppSettings() {
+  if (!isAndroidNative) return;
+  await CentralNative.openAppSettings();
+}
+
 export async function sendTestPush(ready: boolean) {
   if (native) {
     if (!ready) throw Error("Layanan Firebase belum diaktifkan di server.");
-    let target = activeAddress;
+    let target = isExpectedNativeAddress(activeAddress) ? activeAddress : null;
     if (!target) {
       const { plugin } = await loadMessaging();
-      const fid = await obtainNativeFid(plugin);
-      target = { fid };
+      target = await obtainNativeAddress(plugin);
       activeAddress = target;
     }
     await request("action", { action: "testPush", value: target });
