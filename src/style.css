@@ -806,7 +806,7 @@ dialog:has(.full) {
 }
 .toast {
   position: fixed;
-  bottom: 85px;
+  bottom: calc(85px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   background: #192337;
@@ -819,6 +819,88 @@ dialog:has(.full) {
   font-size: 14px;
   width: max-content;
   max-width: 90vw;
+}
+.statusBanner,
+.pushBanner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: #353e50;
+}
+.statusBanner {
+  background: #fff8eb;
+  border-color: #f4dfb4;
+  color: #7e4b09;
+}
+.pushBanner {
+  background: #f4f8ff;
+  border-color: #d6e4ff;
+}
+.pushBanner > svg {
+  color: var(--blue);
+}
+.pushBanner > div {
+  min-width: 0;
+  flex: 1;
+}
+.pushBanner strong {
+  display: block;
+  font-size: 14px;
+}
+.pushBanner small {
+  margin-top: 2px;
+}
+.pushBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.diagList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #f6f8fb;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13.5px;
+}
+.diagRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.diagRow span {
+  color: var(--muted);
+}
+.diagList small {
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.secondary {
+  color: #203152;
+  background: #f1f4f9;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 11px;
+  font-weight: 580;
+}
+.secondary:hover:not(:disabled) {
+  color: var(--blue);
+  background: #e9effa;
+}
+.okText {
+  color: #187a54;
+}
+.loadingCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
 }
 @media (max-width: 1260px) {
   :root {
@@ -1109,7 +1191,7 @@ dialog:has(.full) {
   min-height: 100dvh;
   justify-content: center;
   align-items: center;
-  padding: 24px;
+  padding: calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
 }
 .login .card {
   width: min(100%, 410px);

@@ -34,7 +34,18 @@ const member = z.discriminatedUnion("action", [
     value: z.enum(["❤️", "🔥", "😍", "👍", "👏", "🎉", "😂", "😮", "😢"]).nullable(),
   }),
   z.object({ action: z.literal("device"), value: address.nullable() }),
+  z.object({ action: z.literal("testPush"), value: address }),
 ]);
+const testCooldown = new Map<string, number>();
+const TEST_COOLDOWN_MS = 15000;
+function checkTestCooldown(key: string) {
+  const now = Date.now();
+  for (const [k, expiresAt] of testCooldown) {
+    if (expiresAt <= now) testCooldown.delete(k);
+  }
+  const expiresAt = testCooldown.get(key) ?? 0;
+  if (expiresAt > now) throw new Failure(429);
+}
 class Failure extends Error {
   status: number;
   constructor(status: number) {
@@ -66,6 +77,7 @@ async function send(job: Job) {
   const to = address.parse(job.address);
   const notification = { title: job.title, body: job.body };
   const priority = job.important ? "high" : "normal";
+  const tag = job.post || "central-test";
   if ("fid" in to) {
     const app =
       getApps()[0] ??
@@ -73,19 +85,22 @@ async function send(job: Job) {
     await getMessaging(app).send({
       ...to,
       notification,
-      data: { post: job.post },
+      data: job.post ? { post: job.post, important: job.important ? "1" : "0" } : { test: "1" },
       android: {
         priority,
         notification: {
           sound: "default",
           channelId: job.important ? "central-important" : "central",
-          tag: job.post,
+          tag,
+          icon: "ic_notification",
+          color: "#245ff5",
+          visibility: "private",
         },
       },
-      apns: { headers: { "apns-collapse-id": job.post }, payload: { aps: { sound: "default" } } },
+      apns: { headers: { "apns-collapse-id": tag }, payload: { aps: { sound: "default" } } },
     });
   } else {
-    await sendNotification(to, JSON.stringify({ ...notification, post: job.post }), {
+    await sendNotification(to, JSON.stringify({ ...notification, post: job.post || undefined }), {
       vapidDetails: {
         subject: env.CENTRAL_CONTACT ?? "",
         publicKey: env.VAPID_PUBLIC_KEY ?? "",
@@ -116,6 +131,15 @@ async function dispatch(db: SupabaseClient) {
   );
   await rpc(db, "finish", { results });
   return jobs.length;
+}
+async function drainQueue(db: SupabaseClient) {
+  let total = 0;
+  for (let i = 0; i < 5; i++) {
+    const count = await dispatch(db);
+    total += count;
+    if (count < 40) break;
+  }
+  return total;
 }
 async function checkBucket(db: SupabaseClient) {
   const { data: bucket, error } = await db.storage.getBucket("central-images");
@@ -189,7 +213,7 @@ export default async function central(req: Req, res: ServerResponse) {
     if (!token) throw new Failure(401);
     if (route === "dispatch") {
       if (!env.CRON_SECRET || token !== env.CRON_SECRET) throw new Failure(403);
-      return json(200, { processed: await dispatch(db) });
+      return json(200, { processed: await drainQueue(db) });
     }
     const {
       data: { user },
@@ -213,6 +237,33 @@ export default async function central(req: Req, res: ServerResponse) {
     }
     if (route !== "admin" && route !== "action") throw new Failure(404);
     const payload = route === "admin" ? admin.parse(req.body) : member.parse(req.body);
+    if (payload.action === "testPush") {
+      if ("fid" in payload.value && !env.FIREBASE_SERVICE_ACCOUNT) throw new Failure(503);
+      const cooldownKey = `${identity.actor}:${identity.installation_id}`;
+      checkTestCooldown(cooldownKey);
+      await rpc(db, "write", { ...identity, payload: { action: "device", value: payload.value } });
+      testCooldown.set(cooldownKey, Date.now() + TEST_COOLDOWN_MS);
+      try {
+        await send({
+          device: "",
+          post: "",
+          lease: "",
+          address: payload.value,
+          title: "Uji Notifikasi Central",
+          body: "Notifikasi push aktif untuk akun Anda di perangkat ini.",
+          important: false,
+        });
+      } catch (err) {
+        const e = err as { statusCode?: number; code?: string };
+        if (expiredDestination(e)) {
+          await rpc(db, "write", { ...identity, payload: { action: "device", value: null } });
+          throw new Failure(410);
+        }
+        console.warn("Central test push", e.statusCode ?? e.code ?? "provider");
+        throw new Failure(502);
+      }
+      return json(200, { ok: true });
+    }
     if (
       payload.action === "device" &&
       payload.value &&
@@ -226,7 +277,7 @@ export default async function central(req: Req, res: ServerResponse) {
     }
     const result = await rpc(db, "write", { ...identity, payload });
     if (payload.action === "publish" && payload.notify)
-      waitUntil(dispatch(db).catch(() => console.error("Central dispatch failed")));
+      waitUntil(drainQueue(db).catch(() => console.error("Central dispatch failed")));
     return json(200, { id: result });
   } catch (error) {
     const status =

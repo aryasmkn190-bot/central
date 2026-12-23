@@ -24,28 +24,39 @@ type Delivery = {
   important: number;
   member: string;
 };
-async function deliver(db: DatabaseSync, row: Delivery) {
-  const to = address.parse(JSON.parse(row.address));
-  const notification = { title: row.title, body: row.text.slice(0, 160) };
-  const priority = row.important ? "high" : "normal";
+async function sendPayload(
+  db: DatabaseSync,
+  dest: unknown,
+  post: string,
+  title: string,
+  body: string,
+  important: boolean,
+) {
+  const to = address.parse(dest);
+  const notification = { title, body: body.slice(0, 160) };
+  const priority = important ? "high" : "normal";
+  const tag = post || "central-test";
   if ("fid" in to) {
     if (!firebase) throw Error("Firebase belum diatur");
     return firebase.send({
       ...to,
       notification,
-      data: { post: row.post },
+      data: post ? { post, important: important ? "1" : "0" } : { test: "1" },
       android: {
         priority,
         notification: {
           sound: "default",
-          channelId: row.important ? "central-important" : "central",
-          tag: row.post,
+          channelId: important ? "central-important" : "central",
+          tag,
+          icon: "ic_notification",
+          color: "#245ff5",
+          visibility: "private",
         },
       },
-      apns: { headers: { "apns-collapse-id": row.post }, payload: { aps: { sound: "default" } } },
+      apns: { headers: { "apns-collapse-id": tag }, payload: { aps: { sound: "default" } } },
     });
   }
-  return sendNotification(to, JSON.stringify({ ...notification, post: row.post }), {
+  return sendNotification(to, JSON.stringify({ ...notification, post: post || undefined }), {
     vapidDetails: {
       subject: process.env.CENTRAL_CONTACT || "mailto:admin@example.com",
       ...vapid(db),
@@ -54,6 +65,19 @@ async function deliver(db: DatabaseSync, row: Delivery) {
     urgency: priority,
     timeout: 10000,
   });
+}
+async function deliver(db: DatabaseSync, row: Delivery) {
+  return sendPayload(db, JSON.parse(row.address), row.post, row.title, row.text, !!row.important);
+}
+export async function sendTest(db: DatabaseSync, dest: unknown) {
+  return sendPayload(
+    db,
+    dest,
+    "",
+    "Uji Notifikasi Central",
+    "Notifikasi push aktif untuk akun Anda di perangkat ini.",
+    false,
+  );
 }
 export async function flush(
   db: DatabaseSync,

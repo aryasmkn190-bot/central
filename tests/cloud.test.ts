@@ -236,6 +236,29 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     await call(member, "action", create, 400);
     await call(member, "dispatch", {}, 403);
     await call(member, "action", { action: "device", value: { fid: "a".repeat(22) } }, 503);
+    assert.equal(
+      (await call(member, "action", { action: "testPush", value: { fid: "a".repeat(22) } }, 503))
+        .ok,
+      false,
+    );
+    assert.equal(
+      (
+        await fetch(`${root}/api/action`, {
+          method: "POST",
+          body: JSON.stringify({ action: "testPush", value: { fid: "a".repeat(22) } }),
+        })
+      ).status,
+      401,
+    );
+    await call(
+      member,
+      "action",
+      {
+        action: "testPush",
+        value: { endpoint: "https://example.org", keys: { auth: "YWJj", p256dh: "ZGVm" } },
+      },
+      400,
+    );
     assert.equal((await call(admin, "feed")).isAdmin, true);
     assert.equal((await call(member, "feed")).isAdmin, false);
   });
@@ -349,6 +372,53 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
           "?token=test",
       );
       assert.equal(await find(guest), undefined);
+    },
+  );
+  await t.test(
+    "klaim antrean multi-batch menangani lebih dari 40 perangkat tanpa duplikasi",
+    async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 45; i++) {
+        const devInstall = randomUUID();
+        ids.push(devInstall);
+        await call(
+          member,
+          "action",
+          {
+            action: "device",
+            value: {
+              endpoint: `https://fcm.googleapis.com/fcm/send/batch-${i}`,
+              keys: { auth: "YWJj", p256dh: "ZGVm" },
+            },
+          },
+          200,
+          devInstall,
+        );
+      }
+      await pg.query("select public.central_write($1,$2,$3)", [
+        admin,
+        installation,
+        JSON.stringify({ ...post, broadcast: true, notify: true }),
+      ]);
+      const claim = async () =>
+        (
+          await pg.query<{ device: string; post: string; lease: string; address: unknown }>(
+            "select * from public.central_claim()",
+          )
+        ).rows;
+      const firstBatch = await claim();
+      assert.equal(firstBatch.length, 40);
+      await pg.query("select public.central_finish($1)", [
+        JSON.stringify(firstBatch.map((row) => ({ ...row, status: "sent" }))),
+      ]);
+      const secondBatch = await claim();
+      assert.ok(secondBatch.length >= 5);
+      const firstSet = new Set(firstBatch.map((r) => r.device));
+      for (const row of secondBatch) assert.equal(firstSet.has(row.device), false);
+      await pg.query("select public.central_finish($1)", [
+        JSON.stringify(secondBatch.map((row) => ({ ...row, status: "sent" }))),
+      ]);
+      assert.equal((await claim()).length, 0);
     },
   );
 });

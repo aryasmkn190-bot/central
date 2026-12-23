@@ -29,6 +29,7 @@ export function expiredDestination(error) {
   return (
     error?.statusCode === 404 ||
     error?.statusCode === 410 ||
+    error?.code === "messaging/invalid-registration-token" ||
     error?.code === "messaging/registration-token-not-registered" ||
     error?.code === "messaging/installation-id-not-registered"
   );
