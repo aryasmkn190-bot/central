@@ -14,7 +14,7 @@ Administrator menerbitkan pengumuman (Web / Android)
   → API memicu pengiriman langsung di latar belakang via waitUntil(drainQueue(db)) (hingga 200 perangkat / 5 batch)
   → Supabase Cron (pg_cron + pg_net, setiap 1 menit) memanggil POST /api/dispatch jika masih ada antrean siap kirim
   → Backend mengirim via:
-       • Android: FCM HTTP v1 (firebase-admin/messaging, target Firebase Installation ID / fid)
+       • Android: FCM HTTP v1 (firebase-admin/messaging, target token registrasi FCM standar; backend juga tetap kompatibel dengan fid)
        • Web/PWA: Web Push (web-push + VAPID)
   → Perangkat menerima notifikasi (foreground / background / aplikasi tertutup / layar terkunci)
   → Pengguna mengetuk notifikasi → aplikasi memulihkan sesi (atau menampilkan login OTP dulu jika sesi berakhir)
@@ -24,9 +24,9 @@ Administrator menerbitkan pengumuman (Web / Android)
 
 ---
 
-## 2. Identitas Perangkat: Firebase Installation ID (`fid`)
+## 2. Identitas Perangkat: Token Registrasi FCM (`token`) & Kompatibilitas `fid`
 
-Proyek ini memakai `@capacitor-firebase/messaging` versi `9.0.0` dan `firebase-admin` versi `14.7.0` yang menggunakan **Firebase Installation ID (`fid`)** sesuai rekomendasi terbaru FCM v1 (`firebase_messaging_installation_id_enabled = true` di `AndroidManifest.xml`).
+Proyek ini memakai `@capacitor-firebase/messaging` versi `9.0.0` dan `firebase-admin` versi `14.7.0`. Di Android, aplikasi menggunakan **token registrasi FCM standar (`getToken` / `deleteToken` / `tokenReceived`)** dengan `firebase_messaging_installation_id_enabled = false` dan `firebase_messaging_auto_init_enabled = true` di `AndroidManifest.xml` agar kompatibel 100% di seluruh perangkat Android dan versi Google Play Services (termasuk perangkat yang belum menggunakan Google Play Services `>= 261200000`). Backend dan RPC `central_write` juga tetap kompatibel mundur untuk `{ fid }` (mis. iOS) serta Web Push (`endpoint`, `keys`).
 
 - **Multi-perangkat**: Satu akun Supabase dapat mendaftarkan banyak perangkat secara bersamaan (`unique(member, installation)` di `central.devices`).
 - **Pencegahan duplikasi**: Kolom `destination` di `central.devices` bersifat `UNIQUE`. Ketika perangkat yang sama diregistrasikan ulang oleh akun baru, asosiasi akun sebelumnya dihapus secara atomik di RPC `central_write`.
@@ -40,7 +40,7 @@ Proyek ini memakai `@capacitor-firebase/messaging` versi `9.0.0` dan `firebase-a
 | Kondisi Aplikasi | Mekanisme Penampilan | Deep-Link saat Diketuk |
 | --- | --- | --- |
 | **Foreground** (sedang dibuka) | FCM memanggil `MessagingService.onMessageReceived` → event JS `notificationReceived` → `CentralNative.showForegroundNotification` menampilkan notifikasi sistem + toast in-app + menyegarkan feed (dideduplikasi 5 detik). | Membuka `#post/<id>` langsung & menyegarkan feed. |
-| **Background** | FCM menampilkan notifikasi sistem otomatis pada channel `central` atau `central-important`. | `onNewIntent` & `notificationActionPerformed` menangkap `post` → membuka `#post/<id>`. |
+| **Background** | FCM menampilkan notifikasi sistem otomatis pada channel `central-alerts` atau `central-important` dengan `android.priority = "high"`. | `onNewIntent` & `notificationActionPerformed` menangkap `post` → membuka `#post/<id>`. |
 | **Ditutup normal (Closed)** | FCM menampilkan notifikasi sistem otomatis. | Cold start menangkap extra `post` melalui `CentralNative.captureLaunchIntent` → menunggu pemulihan sesi (atau login OTP) → membuka `#post/<id>`. |
 | **Layar terkunci (Lock screen)** | Channel dan payload FCM menyetel `VISIBILITY_PRIVATE` sehingga isi pengumuman sensitif tidak terbuka pada layar terkunci yang aman. | Setelah perangkat dibuka, ketukan membuka `#post/<id>`. |
 
@@ -48,7 +48,8 @@ Proyek ini memakai `@capacitor-firebase/messaging` versi `9.0.0` dan `firebase-a
 
 | Channel ID | Nama | Kepentingan | Perilaku |
 | --- | --- | --- | --- |
-| `central` | Pengumuman | `IMPORTANCE_DEFAULT` (3) | Suara default, getar aktif, `VISIBILITY_PRIVATE`. |
+| `central-alerts` | Pengumuman Central | `IMPORTANCE_HIGH` (4) | Heads-up banner, suara default, getar aktif, lampu `#245FF5`, `VISIBILITY_PRIVATE`. |
+| `central` | Pengumuman | `IMPORTANCE_HIGH` (4) | Channel kompatibilitas lama; suara default, getar aktif, `VISIBILITY_PRIVATE`. |
 | `central-important` | Pengumuman penting | `IMPORTANCE_HIGH` (4) | Heads-up banner, suara default, getar aktif, lampu `#245FF5`, `VISIBILITY_PRIVATE`. |
 
 ### Pencegahan Notifikasi Ganda
@@ -61,7 +62,7 @@ Proyek ini memakai `@capacitor-firebase/messaging` versi `9.0.0` dan `firebase-a
 ## 4. Isolasi Akun & Logout
 
 1. **Saat pengguna menekan "Keluar dari akun"**:
-   - Selama JWT Supabase akun lama masih aktif, `disablePushOnLogout()` menghapus status push lokal, memanggil `POST /api/action { action: "device", value: null }` untuk menghapus baris perangkat akun lama dari `central.devices`, memanggil `FirebaseMessaging.unregister()` (Android) atau `pushManager.unsubscribe()` (Web), menghapus notifikasi aktif dari tray (`removeAllDeliveredNotifications()`), lalu merotasi `central.installation`.
+   - Selama JWT Supabase akun lama masih aktif, `disablePushOnLogout()` menghapus status push lokal, memanggil `POST /api/action { action: "device", value: null }` untuk menghapus baris perangkat akun lama dari `central.devices`, memanggil `FirebaseMessaging.deleteToken()` (Android) / `unregister()` (iOS) atau `pushManager.unsubscribe()` (Web), menghapus notifikasi aktif dari tray (`removeAllDeliveredNotifications()`), lalu merotasi `central.installation`.
    - Setelah pembersihan selesai, aplikasi menjalankan `auth.signOut({ scope: "local" })`.
 2. **Saat sesi berakhir atau berganti akun tanpa logout eksplisit**:
    - `ensurePushAccountOwner()` membandingkan pemilik sesi saat ini dengan `central.push.owner`. Jika berbeda atau kosong, flag push dibersihkan, `central.installation` dirotasi, registrasi lama dicabut, dan notifikasi lama dihapus dari tray sehingga notifikasi akun lama tidak dapat bocor ke akun baru.
@@ -86,14 +87,14 @@ Menu **Pengaturan → Notifikasi push** menampilkan:
 - Informasi kesiapan konfigurasi `google-services.json` (APK) dan `FIREBASE_SERVICE_ACCOUNT` (server).
 - Tombol **Aktifkan / Nonaktifkan notifikasi**.
 - Tombol **Uji notifikasi perangkat ini** (`action: "testPush"`), dibatasi laju 1× per 15 detik per perangkat dan hanya mengirim ke perangkat milik akun sendiri (bukan broadcast).
-- Tombol **Pengaturan notifikasi Android** (khusus aplikasi Android).
+- Tombol **Pengaturan notifikasi Android** dan **Pengaturan aplikasi & baterai** (khusus aplikasi Android, aman sesuai kebijakan Google Play tanpa izin `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`).
 
 ---
 
 ## 7. Batasan Sistem Operasi Android
 
 1. **Force-Stop (Paksa Berhenti)**: Jika pengguna melakukan *Force Stop* melalui Pengaturan Aplikasi Android, sistem menandai aplikasi sebagai *stopped state* dan **tidak akan** membangunkan aplikasi untuk menerima notifikasi FCM sampai pengguna membuka aplikasi kembali secara manual. Ini adalah perilaku keamanan bawaan Android.
-2. **Doze Mode & App Standby**: Saat perangkat tidak digunakan dan tidak terhubung pengisi daya, Android menunda koneksi jaringan. Pengumuman penting (`important = true`) dikirim dengan `android.priority = "high"` agar dapat menembus Doze Mode, sedangkan pengumuman biasa (`normal`) dapat tertunda hingga jendela pemeliharaan (*maintenance window*).
+2. **Doze Mode & App Standby**: Saat perangkat tidak digunakan dan tidak terhubung pengisi daya, Android menunda koneksi jaringan. Pengumuman dikirim dengan `android.priority = "high"` agar dapat segera bangun dari Doze Mode saat pengumuman baru diterbitkan.
 3. **Izin Runtime Android 13+ (API 33+)**: Pengguna harus secara eksplisit memberikan izin `POST_NOTIFICATIONS`. Jika ditolak permanen, pengguna dapat mengaktifkannya kembali lewat tombol **Pengaturan notifikasi Android** di dalam aplikasi.
 4. **Pembatasan Baterai & Kebijakan Produsen (OEM)**: Beberapa vendor Android (mis. Xiaomi/HyperOS, Samsung, OPPO/ColorOS, Realme, Vivo) membatasi proses latar belakang secara agresif. Apabila notifikasi sering terlambat pada perangkat tertentu:
    - Buka **Pengaturan → Aplikasi → Central → Baterai**, lalu pilih **Tidak dibatasi (Unrestricted)**.

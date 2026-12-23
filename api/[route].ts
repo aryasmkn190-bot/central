@@ -6,7 +6,7 @@ import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { sendNotification } from "web-push";
 import { z } from "zod";
-import { address, expiredDestination } from "../cloud/address.mjs";
+import { address, expiredDestination, isNativeAddress } from "../cloud/address.mjs";
 import type { AdminOverview, Feed } from "../src/model.js";
 
 const id = z.uuid();
@@ -122,12 +122,13 @@ async function send(job: Job) {
   const notification = { title: job.title, body: job.body };
   const priority = job.important ? "high" : "normal";
   const tag = job.post || "central-test";
-  if ("fid" in to) {
+  if ("token" in to || "fid" in to) {
     const app =
       getApps()[0] ??
       initializeApp({ credential: cert(JSON.parse(env.FIREBASE_SERVICE_ACCOUNT ?? "{}")) });
+    const target = "token" in to ? { token: to.token } : { fid: to.fid };
     await getMessaging(app).send({
-      ...to,
+      ...target,
       notification,
       data: job.post ? { post: job.post, important: job.important ? "1" : "0" } : { test: "1" },
       android: {
@@ -352,7 +353,7 @@ export default async function central(req: Req, res: ServerResponse) {
       return json(200, { processed: await drainQueue(db) });
     }
     if (payload.action === "testPush") {
-      if ("fid" in payload.value && !env.FIREBASE_SERVICE_ACCOUNT) throw new Failure(503);
+      if (isNativeAddress(payload.value) && !env.FIREBASE_SERVICE_ACCOUNT) throw new Failure(503);
       const cooldownKey = `${identity.actor}:${identity.installation_id}`;
       checkTestCooldown(cooldownKey);
       await rpc(db, "write", { ...identity, payload: { action: "device", value: payload.value } });
@@ -381,7 +382,7 @@ export default async function central(req: Req, res: ServerResponse) {
     if (
       payload.action === "device" &&
       payload.value &&
-      "fid" in payload.value &&
+      isNativeAddress(payload.value) &&
       !env.FIREBASE_SERVICE_ACCOUNT
     )
       throw new Failure(503);

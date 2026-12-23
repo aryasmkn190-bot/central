@@ -36,10 +36,11 @@ async function sendPayload(
   const notification = { title, body: body.slice(0, 160) };
   const priority = important ? "high" : "normal";
   const tag = post || "central-test";
-  if ("fid" in to) {
+  if ("token" in to || "fid" in to) {
     if (!firebase) throw Error("Firebase belum diatur");
+    const target = "token" in to ? { token: to.token } : { fid: to.fid };
     return firebase.send({
-      ...to,
+      ...target,
       notification,
       data: post ? { post, important: important ? "1" : "0" } : { test: "1" },
       android: {
