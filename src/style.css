@@ -2451,3 +2451,11 @@ dialog .adminSearch input {
     transition: none;
   }
 }
+
+.privacyLink {
+  display: block;
+  padding: 10px;
+  text-align: center;
+  color: #1855cc;
+  font-size: 14px;
+}
