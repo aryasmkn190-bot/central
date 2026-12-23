@@ -9,6 +9,7 @@ type NativeStatus = {
 
 type CentralNativePlugin = {
   getStatus(): Promise<NativeStatus>;
+  getInstallationId(): Promise<{ installationId: string | null }>;
   consumeLaunchPost(): Promise<{ post: string | null }>;
   openNotificationSettings(): Promise<void>;
   showForegroundNotification(options: {
@@ -43,12 +44,14 @@ function memberId() {
 
 const id = auth ? "" : memberId();
 const PUSH_FLAG_KEY = "push";
+const PUSH_OPTOUT_KEY = "central.push.optout";
 const PUSH_OWNER_KEY = "central.push.owner";
 const INSTALLATION_KEY = "central.installation";
 
 let activeAddress: unknown = null;
 let logoutInProgress = false;
 let explicitRegistrationInProgress = false;
+let autoRegistrationPromise: Promise<boolean> | null = null;
 const recentForeground = new Map<string, number>();
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -144,10 +147,22 @@ async function ensureChannels(plugin: MessagingPlugin) {
   if (Capacitor.getPlatform() === "android") {
     await plugin
       .createChannel({
+        id: "central-alerts",
+        name: "Pengumuman Central",
+        description: "Notifikasi pengumuman baru dan pembaruan saluran",
+        importance: 4,
+        visibility: 0,
+        vibration: true,
+        lights: true,
+        lightColor: "#245ff5",
+      })
+      .catch(() => {});
+    await plugin
+      .createChannel({
         id: "central",
         name: "Pengumuman",
         description: "Pengumuman umum dan saluran yang diikuti",
-        importance: 3,
+        importance: 4,
         visibility: 0,
         vibration: true,
       })
@@ -207,10 +222,19 @@ async function obtainNativeFid(plugin: MessagingPlugin): Promise<string> {
     try {
       return await withTimeout(
         fidPromise,
-        12000,
+        8000,
         "Perangkat belum menerima ID notifikasi dari Firebase. Pastikan Google Play Services dan koneksi internet aktif.",
       );
     } catch (error) {
+      if (isAndroidNative) {
+        const direct = await CentralNative.getInstallationId().catch(() => ({
+          installationId: null,
+        }));
+        if (direct.installationId && /^[a-zA-Z0-9_-]{22}$/.test(direct.installationId)) {
+          activeAddress = { fid: direct.installationId };
+          return direct.installationId;
+        }
+      }
       if (cachedFid) return cachedFid;
       throw error;
     }
@@ -249,6 +273,7 @@ export async function ensurePushAccountOwner(owner: string | null) {
   if (!accountMismatch) return;
 
   localStorage.removeItem(PUSH_FLAG_KEY);
+  localStorage.removeItem(PUSH_OPTOUT_KEY);
   localStorage.removeItem(PUSH_OWNER_KEY);
   activeAddress = null;
   rotateInstallation();
@@ -269,6 +294,7 @@ export async function disablePushOnLogout(subscribed: boolean) {
   try {
     const hadPush = subscribed || localStorage.getItem(PUSH_FLAG_KEY) === "1";
     localStorage.removeItem(PUSH_FLAG_KEY);
+    localStorage.removeItem(PUSH_OPTOUT_KEY);
     localStorage.removeItem(PUSH_OWNER_KEY);
     activeAddress = null;
 
@@ -391,6 +417,43 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
   }
 }
 
+export async function ensureNativePushRegistered(ready: boolean, owner?: string | null) {
+  if (!native || !ready || logoutInProgress || explicitRegistrationInProgress) return false;
+  if (localStorage.getItem(PUSH_OPTOUT_KEY) === "1") return false;
+  if (autoRegistrationPromise) return autoRegistrationPromise;
+  autoRegistrationPromise = (async () => {
+    try {
+      const { plugin } = await loadMessaging();
+      if (isAndroidNative) {
+        const status = await CentralNative.getStatus().catch(() => null);
+        if (!status?.firebaseConfigured || !status.notificationsEnabled) return false;
+      }
+      const perm = await plugin.checkPermissions().catch(() => ({ receive: "prompt" as const }));
+      if (perm.receive !== "granted") return false;
+      const availability = await plugin.isAvailable().catch(() => ({ isAvailable: false }));
+      if (!availability.isAvailable) return false;
+
+      explicitRegistrationInProgress = true;
+      try {
+        const fid = await obtainNativeFid(plugin);
+        await device({ fid });
+        activeAddress = { fid };
+        localStorage.setItem(PUSH_FLAG_KEY, "1");
+        localStorage.removeItem(PUSH_OPTOUT_KEY);
+        if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
+        return true;
+      } finally {
+        explicitRegistrationInProgress = false;
+      }
+    } catch {
+      return false;
+    } finally {
+      autoRegistrationPromise = null;
+    }
+  })();
+  return autoRegistrationPromise;
+}
+
 export async function togglePush(
   enable: boolean,
   ready: boolean,
@@ -402,6 +465,7 @@ export async function togglePush(
     if (!enable) {
       onStep?.("Menonaktifkan…");
       localStorage.removeItem(PUSH_FLAG_KEY);
+      localStorage.setItem(PUSH_OPTOUT_KEY, "1");
       localStorage.removeItem(PUSH_OWNER_KEY);
       activeAddress = null;
       await device(null);
@@ -459,6 +523,7 @@ export async function togglePush(
       await device({ fid });
       activeAddress = { fid };
       localStorage.setItem(PUSH_FLAG_KEY, "1");
+      localStorage.removeItem(PUSH_OPTOUT_KEY);
       if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
     } catch (error) {
       localStorage.removeItem(PUSH_FLAG_KEY);

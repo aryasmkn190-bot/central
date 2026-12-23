@@ -40,6 +40,7 @@ import { Admin } from "./Admin";
 import {
   consumePendingLaunchPost,
   disablePushOnLogout,
+  ensureNativePushRegistered,
   ensurePushAccountOwner,
   exitAndroidApp,
   extractPostId,
@@ -251,6 +252,7 @@ function App({
   const pending = useRef(0);
   const profileRef = useRef(profile);
   const syncedMetaProfile = useRef(false);
+  const autoPushAttempted = useRef(false);
   const backState = useRef({ modal: "", drawer: false, query: "", view: "home" });
 
   useEffect(() => {
@@ -327,6 +329,17 @@ function App({
   useEffect(() => {
     backState.current = { modal, drawer, query, view };
   }, [modal, drawer, query, view]);
+
+  useEffect(() => {
+    if (!native || !feed.nativeReady || feed.subscribed || autoPushAttempted.current) return;
+    autoPushAttempted.current = true;
+    void ensureNativePushRegistered(feed.nativeReady, ownerKey).then((registered) => {
+      if (registered) {
+        void refresh();
+        void refreshPushDiagnostics();
+      }
+    });
+  }, [feed.nativeReady, feed.subscribed, ownerKey, refresh, refreshPushDiagnostics]);
 
   useEffect(() => {
     const deferredPost = sessionStorage.getItem(PENDING_POST_KEY);
@@ -947,6 +960,12 @@ function App({
             )}
             {native && pushDiag.firebaseConfigured && !feed.nativeReady && (
               <small>Layanan pengiriman Firebase belum diaktifkan di server.</small>
+            )}
+            {pushDiag.isAndroidNative && feed.subscribed && (
+              <small>
+                Jika notifikasi tertunda saat layar mati (khusus Samsung/Xiaomi/OPPO), atur Baterai
+                aplikasi Central ke “Tidak dibatasi” di pengaturan Android.
+              </small>
             )}
           </div>
           <button
