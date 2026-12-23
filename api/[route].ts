@@ -7,12 +7,17 @@ import { getMessaging } from "firebase-admin/messaging";
 import { sendNotification } from "web-push";
 import { z } from "zod";
 import { address, expiredDestination } from "../cloud/address.mjs";
-import type { Feed } from "../src/model.js";
+import type { AdminOverview, Feed } from "../src/model.js";
 
 const id = z.uuid();
 const title = z.string().trim().min(1).max(80);
+const imageData = z.string().max(2800000);
+const commentText = z.string().trim().min(1).max(1000);
+
 const admin = z.discriminatedUnion("action", [
   z.object({ action: z.literal("channel"), name: title.max(38), description: title }),
+  z.object({ action: z.literal("updateChannel"), id, name: title.max(38), description: title }),
+  z.object({ action: z.literal("deleteChannel"), id }),
   z.object({
     action: z.literal("publish"),
     channelId: id,
@@ -21,9 +26,25 @@ const admin = z.discriminatedUnion("action", [
     important: z.boolean(),
     broadcast: z.boolean(),
     notify: z.boolean(),
-    image: z.string().max(2800000).optional(),
+    image: imageData.optional(),
   }),
+  z.object({
+    action: z.literal("updatePost"),
+    id,
+    channelId: id,
+    title,
+    text: z.string().trim().min(1).max(3000),
+    important: z.boolean(),
+    broadcast: z.boolean(),
+    image: imageData.optional(),
+    removeImage: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal("deletePost"), id }),
+  z.object({ action: z.literal("setAdmin"), id, value: z.boolean() }),
+  z.object({ action: z.literal("adminDeleteComment"), id }),
+  z.object({ action: z.literal("flushQueue") }),
 ]);
+
 const member = z.discriminatedUnion("action", [
   z.object({ action: z.literal("follow"), id, value: z.boolean() }),
   z.object({ action: z.literal("save"), id, value: z.boolean() }),
@@ -35,7 +56,22 @@ const member = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("device"), value: address.nullable() }),
   z.object({ action: z.literal("testPush"), value: address }),
+  z.object({
+    action: z.literal("profile"),
+    fullName: z.string().trim().min(1).max(80),
+    identityNumber: z.string().trim().max(40).default(""),
+    unit: z.string().trim().max(60).default(""),
+    roleTitle: z.string().trim().max(60).default(""),
+    phone: z.string().trim().max(24).default(""),
+    bio: z.string().trim().max(160).default(""),
+    avatar: imageData.optional(),
+    removeAvatar: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal("comment"), id, text: commentText }),
+  z.object({ action: z.literal("updateComment"), id, text: commentText }),
+  z.object({ action: z.literal("deleteComment"), id }),
 ]);
+
 const testCooldown = new Map<string, number>();
 const TEST_COOLDOWN_MS = 15000;
 function checkTestCooldown(key: string) {
@@ -59,7 +95,15 @@ async function rpc(db: SupabaseClient, name: string, args: Record<string, unknow
   if (error) {
     console.error("Supabase RPC", name, error.code);
     throw new Failure(
-      ({ 42501: 403, 23505: 409, 23503: 404 } as Record<string, number>)[error.code] ?? 500,
+      (
+        {
+          42501: 403,
+          23505: 409,
+          23503: 404,
+          P0002: 404,
+          22023: 400,
+        } as Record<string, number>
+      )[error.code] ?? 500,
     );
   }
   return data;
@@ -153,7 +197,7 @@ async function checkBucket(db: SupabaseClient) {
   )
     throw new Failure(503);
 }
-async function upload(db: SupabaseClient, image: string) {
+async function upload(db: SupabaseClient, image: string, prefix = "") {
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(image);
   if (!match) throw new Failure(400);
   const bytes = Buffer.from(match[2], "base64");
@@ -170,12 +214,41 @@ async function upload(db: SupabaseClient, image: string) {
   )
     throw new Failure(400);
   await checkBucket(db);
-  const path = `${randomUUID()}.${type}`;
+  const path = `${prefix}${randomUUID()}.${type}`;
   const { error } = await db.storage
     .from("central-images")
     .upload(path, bytes, { contentType: `image/${type}` });
   if (error) throw new Failure(502);
   return path;
+}
+function isStoragePath(value: string | null | undefined): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !value.startsWith("http://") &&
+    !value.startsWith("https://") &&
+    !value.startsWith("data:") &&
+    !value.startsWith("/")
+  );
+}
+async function signPaths(db: SupabaseClient, rawPaths: Array<string | null | undefined>) {
+  const unique = [...new Set(rawPaths.filter(isStoragePath))];
+  const map = new Map<string, string>();
+  if (!unique.length) return map;
+  const { data, error } = await db.storage.from("central-images").createSignedUrls(unique, 3600);
+  if (error) throw new Failure(502);
+  for (const row of data) {
+    if (row.path && row.signedUrl) map.set(row.path, row.signedUrl);
+  }
+  return map;
+}
+async function removeStoragePaths(db: SupabaseClient, paths: string[]) {
+  const valid = [...new Set(paths.filter(isStoragePath))];
+  if (!valid.length) return;
+  await db.storage
+    .from("central-images")
+    .remove(valid)
+    .catch(() => {});
 }
 type Req = IncomingMessage & { body?: unknown };
 export default async function central(req: Req, res: ServerResponse) {
@@ -199,8 +272,17 @@ export default async function central(req: Req, res: ServerResponse) {
     const part = url.pathname.split("/").filter(Boolean).pop();
     const route =
       (part === "[route]" || part === "%5Broute%5D" ? url.searchParams.get("route") : part) ?? "";
-    const method = ["feed", "health", "vapid"].includes(route) ? "GET" : "POST";
-    if (req.method !== method) throw new Failure(405);
+    const allowedMethods: Record<string, string[]> = {
+      feed: ["GET"],
+      health: ["GET"],
+      vapid: ["GET"],
+      admin: ["GET", "POST"],
+      action: ["POST"],
+      dispatch: ["POST"],
+    };
+    const allowed = allowedMethods[route];
+    if (!allowed) throw new Failure(404);
+    if (!allowed.includes(req.method ?? "")) throw new Failure(405);
     if (!env.VITE_SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new Failure(503);
     const db = createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SECRET_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -224,19 +306,49 @@ export default async function central(req: Req, res: ServerResponse) {
     if (route === "vapid") return json(200, { key: env.VAPID_PUBLIC_KEY });
     if (route === "feed") {
       const feed: Feed = await rpc(db, "feed", identity);
-      const images = feed.posts.flatMap((p) => (p.image ? [p.image] : []));
-      if (images.length) {
-        const { data, error } = await db.storage
-          .from("central-images")
-          .createSignedUrls(images, 3600);
-        if (error) throw new Failure(502);
-        const urls = new Map(data.map((row) => [row.path, row.signedUrl]));
-        for (const post of feed.posts) if (post.image) post.image = urls.get(post.image) ?? null;
+      const rawPaths: Array<string | null | undefined> = [feed.me?.profile.avatar];
+      for (const post of feed.posts) {
+        rawPaths.push(post.image);
+        for (const comment of post.comments ?? []) rawPaths.push(comment.authorAvatar);
+      }
+      const urls = await signPaths(db, rawPaths);
+      if (feed.me?.profile.avatar) {
+        feed.me.profile.avatar = urls.get(feed.me.profile.avatar) ?? null;
+      }
+      for (const post of feed.posts) {
+        if (post.image) post.image = urls.get(post.image) ?? null;
+        for (const comment of post.comments ?? []) {
+          if (comment.authorAvatar) {
+            comment.authorAvatar = urls.get(comment.authorAvatar) ?? null;
+          }
+        }
       }
       return json(200, { ...feed, nativeReady: !!env.FIREBASE_SERVICE_ACCOUNT });
     }
-    if (route !== "admin" && route !== "action") throw new Failure(404);
+    if (route === "admin" && req.method === "GET") {
+      const overview: AdminOverview = await rpc(db, "admin_overview", { actor: identity.actor });
+      const rawPaths: Array<string | null | undefined> = [
+        ...overview.posts.map((p) => p.image),
+        ...overview.members.map((m) => m.avatar),
+        ...overview.comments.map((c) => c.authorAvatar),
+      ];
+      const urls = await signPaths(db, rawPaths);
+      for (const post of overview.posts) {
+        if (post.image) post.image = urls.get(post.image) ?? null;
+      }
+      for (const m of overview.members) {
+        if (m.avatar) m.avatar = urls.get(m.avatar) ?? null;
+      }
+      for (const c of overview.comments) {
+        if (c.authorAvatar) c.authorAvatar = urls.get(c.authorAvatar) ?? null;
+      }
+      return json(200, overview);
+    }
     const payload = route === "admin" ? admin.parse(req.body) : member.parse(req.body);
+    if (payload.action === "flushQueue") {
+      await rpc(db, "write", { ...identity, payload: { action: "checkAdmin" } });
+      return json(200, { processed: await drainQueue(db) });
+    }
     if (payload.action === "testPush") {
       if ("fid" in payload.value && !env.FIREBASE_SERVICE_ACCOUNT) throw new Failure(503);
       const cooldownKey = `${identity.actor}:${identity.installation_id}`;
@@ -271,14 +383,69 @@ export default async function central(req: Req, res: ServerResponse) {
       !env.FIREBASE_SERVICE_ACCOUNT
     )
       throw new Failure(503);
-    if (payload.action === "publish" && payload.image !== undefined) {
-      await rpc(db, "write", { ...identity, payload: { action: "checkAdmin" } });
-      payload.image = await upload(db, payload.image);
+
+    let uploadedPath: string | null = null;
+    let oldPaths: string[] = [];
+    const writePayload: Record<string, unknown> = { ...payload };
+
+    try {
+      if (payload.action === "publish" && payload.image !== undefined) {
+        await rpc(db, "write", { ...identity, payload: { action: "checkAdmin" } });
+        uploadedPath = await upload(db, payload.image);
+        writePayload.image = uploadedPath;
+      } else if (payload.action === "updatePost") {
+        await rpc(db, "write", { ...identity, payload: { action: "checkAdmin" } });
+        if (payload.image !== undefined || payload.removeImage) {
+          oldPaths = (await rpc(db, "media_targets", {
+            actor: identity.actor,
+            kind: "post",
+            target_id: payload.id,
+          })) as string[];
+        }
+        if (payload.image !== undefined && !payload.removeImage) {
+          uploadedPath = await upload(db, payload.image);
+          writePayload.image = uploadedPath;
+        }
+      } else if (payload.action === "deletePost") {
+        oldPaths = (await rpc(db, "media_targets", {
+          actor: identity.actor,
+          kind: "post",
+          target_id: payload.id,
+        })) as string[];
+      } else if (payload.action === "deleteChannel") {
+        oldPaths = (await rpc(db, "media_targets", {
+          actor: identity.actor,
+          kind: "channel",
+          target_id: payload.id,
+        })) as string[];
+      } else if (payload.action === "profile") {
+        if (payload.avatar !== undefined || payload.removeAvatar) {
+          oldPaths = (await rpc(db, "media_targets", {
+            actor: identity.actor,
+            kind: "avatar",
+            target_id: identity.actor,
+          })) as string[];
+        }
+        if (payload.avatar !== undefined && !payload.removeAvatar) {
+          uploadedPath = await upload(db, payload.avatar, `avatars/${identity.actor}/`);
+          writePayload.avatar = uploadedPath;
+        }
+      }
+
+      const result = await rpc(db, "write", { ...identity, payload: writePayload });
+      if (oldPaths.length) {
+        await removeStoragePaths(
+          db,
+          oldPaths.filter((p) => p !== uploadedPath),
+        );
+      }
+      if (payload.action === "publish" && payload.notify)
+        waitUntil(drainQueue(db).catch(() => console.error("Central dispatch failed")));
+      return json(200, { id: result });
+    } catch (writeError) {
+      if (uploadedPath) await removeStoragePaths(db, [uploadedPath]);
+      throw writeError;
     }
-    const result = await rpc(db, "write", { ...identity, payload });
-    if (payload.action === "publish" && payload.notify)
-      waitUntil(drainQueue(db).catch(() => console.error("Central dispatch failed")));
-    return json(200, { id: result });
   } catch (error) {
     const status =
       error instanceof Failure ? error.status : error instanceof z.ZodError ? 400 : 500;

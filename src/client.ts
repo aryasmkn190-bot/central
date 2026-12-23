@@ -48,7 +48,24 @@ const INSTALLATION_KEY = "central.installation";
 
 let activeAddress: unknown = null;
 let logoutInProgress = false;
+let explicitRegistrationInProgress = false;
 const recentForeground = new Map<string, number>();
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const handle = window.setTimeout(() => reject(Error(message)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(handle);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(handle);
+        reject(error);
+      },
+    );
+  });
+}
 
 function getInstallation() {
   if (!auth) return "";
@@ -94,6 +111,7 @@ export async function request(path: string, body?: unknown, key?: string) {
         {
           400: "Periksa isian Anda.",
           403: auth ? "Akses ditolak. Periksa peran akun." : "Kunci admin tidak valid.",
+          404: "Data tidak ditemukan.",
           409: "Nama saluran sudah ada.",
           410: "Registrasi perangkat kedaluwarsa. Aktifkan ulang notifikasi.",
           429: "Tunggu sebentar sebelum mengirim uji notifikasi lagi.",
@@ -109,34 +127,96 @@ export function shareUrl(postId: string) {
 }
 
 const device = (value: unknown) => request("action", { action: "device", value });
-const messaging = async () => (await import("@capacitor-firebase/messaging")).FirebaseMessaging;
+type MessagingPlugin = typeof import("@capacitor-firebase/messaging").FirebaseMessaging;
+let messagingModule: { plugin: MessagingPlugin } | null = null;
+// Wrap the Capacitor plugin Proxy in a plain object before returning from an async
+// function; otherwise JS Promise resolution accesses Proxy.then and hangs on Android
+// with: Error: "FirebaseMessaging.then()" is not implemented on android.
+async function loadMessaging(): Promise<{ plugin: MessagingPlugin }> {
+  if (!messagingModule) {
+    const mod = await import("@capacitor-firebase/messaging");
+    messagingModule = { plugin: mod.FirebaseMessaging };
+  }
+  return messagingModule;
+}
 
-async function ensureChannels(plugin: Awaited<ReturnType<typeof messaging>>) {
+async function ensureChannels(plugin: MessagingPlugin) {
   if (Capacitor.getPlatform() === "android") {
-    await plugin.createChannel({
-      id: "central",
-      name: "Pengumuman",
-      description: "Pengumuman umum dan saluran yang diikuti",
-      importance: 3,
-      visibility: 0,
-      vibration: true,
-    });
-    await plugin.createChannel({
-      id: "central-important",
-      name: "Pengumuman penting",
-      description: "Pengumuman prioritas tinggi",
-      importance: 4,
-      visibility: 0,
-      vibration: true,
-      lights: true,
-      lightColor: "#245ff5",
-    });
+    await plugin
+      .createChannel({
+        id: "central",
+        name: "Pengumuman",
+        description: "Pengumuman umum dan saluran yang diikuti",
+        importance: 3,
+        visibility: 0,
+        vibration: true,
+      })
+      .catch(() => {});
+    await plugin
+      .createChannel({
+        id: "central-important",
+        name: "Pengumuman penting",
+        description: "Pengumuman prioritas tinggi",
+        importance: 4,
+        visibility: 0,
+        vibration: true,
+        lights: true,
+        lightColor: "#245ff5",
+      })
+      .catch(() => {});
   }
 }
 
-async function registerNative(plugin: Awaited<ReturnType<typeof messaging>>) {
+async function registerNative(plugin: MessagingPlugin) {
   await ensureChannels(plugin);
-  await plugin.register();
+  await withTimeout(
+    plugin.register(),
+    15000,
+    "Registrasi Firebase terlalu lama. Periksa koneksi internet Anda.",
+  );
+}
+
+async function obtainNativeFid(plugin: MessagingPlugin): Promise<string> {
+  await ensureChannels(plugin);
+
+  let resolvedFid: string | null = null;
+  let resolveFid!: (fid: string) => void;
+  const fidPromise = new Promise<string>((resolve) => {
+    resolveFid = resolve;
+  });
+
+  const handle = await plugin.addListener("registered", ({ installationId }) => {
+    if (installationId) {
+      resolvedFid = installationId;
+      activeAddress = { fid: installationId };
+      resolveFid(installationId);
+    }
+  });
+
+  try {
+    await withTimeout(
+      plugin.register(),
+      15000,
+      "Registrasi Firebase terlalu lama. Periksa koneksi internet Anda.",
+    );
+    if (resolvedFid) return resolvedFid;
+    const cachedFid =
+      activeAddress && typeof activeAddress === "object" && "fid" in activeAddress
+        ? String((activeAddress as { fid: string }).fid)
+        : null;
+    try {
+      return await withTimeout(
+        fidPromise,
+        12000,
+        "Perangkat belum menerima ID notifikasi dari Firebase. Pastikan Google Play Services dan koneksi internet aktif.",
+      );
+    } catch (error) {
+      if (cachedFid) return cachedFid;
+      throw error;
+    }
+  } finally {
+    await handle.remove().catch(() => {});
+  }
 }
 
 function shouldHandleForeground(key: string) {
@@ -175,7 +255,7 @@ export async function ensurePushAccountOwner(owner: string | null) {
 
   if (native) {
     try {
-      const plugin = await messaging();
+      const { plugin } = await loadMessaging();
       await plugin.unregister().catch(() => {});
       await plugin.removeAllDeliveredNotifications().catch(() => {});
     } catch {
@@ -197,7 +277,7 @@ export async function disablePushOnLogout(subscribed: boolean) {
     }
     if (native) {
       try {
-        const plugin = await messaging();
+        const { plugin } = await loadMessaging();
         if (hadPush) await plugin.unregister().catch(() => {});
         await plugin.removeAllDeliveredNotifications().catch(() => {});
       } catch {
@@ -223,7 +303,7 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
   if (!native) return;
   const { refresh, onOpenPost, onForegroundNotice } =
     typeof options === "function" ? { refresh: options } : options;
-  const plugin = await messaging();
+  const { plugin } = await loadMessaging();
 
   const openPost = (raw: unknown) => {
     const postId = extractPostId(raw);
@@ -236,19 +316,20 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
 
   const registration = await plugin.addListener("registered", ({ installationId }) => {
     activeAddress = { fid: installationId };
-    if (localStorage.getItem(PUSH_FLAG_KEY) === "1" && !logoutInProgress) {
+    if (
+      localStorage.getItem(PUSH_FLAG_KEY) === "1" &&
+      !logoutInProgress &&
+      !explicitRegistrationInProgress
+    ) {
       device({ fid: installationId })
         .then(refresh)
-        .catch(() => {
-          localStorage.removeItem(PUSH_FLAG_KEY);
-          localStorage.removeItem(PUSH_OWNER_KEY);
-        });
+        .catch(() => {});
     }
   });
 
   const unregistered = await plugin.addListener("unregistered", () => {
     activeAddress = null;
-    if (!logoutInProgress) refresh();
+    if (!logoutInProgress && !explicitRegistrationInProgress) refresh();
   });
 
   const action = await plugin.addListener("notificationActionPerformed", ({ notification }) => {
@@ -291,7 +372,7 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
     ]);
 
   try {
-    await ensureChannels(plugin).catch(() => {});
+    await ensureChannels(plugin);
     if (isAndroidNative) {
       const pending = await consumePendingLaunchPost();
       if (pending) openPost(pending);
@@ -299,9 +380,9 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
     if (localStorage.getItem(PUSH_FLAG_KEY) === "1") {
       if (isAndroidNative) {
         const status = await CentralNative.getStatus().catch(() => null);
-        if (status && !status.firebaseConfigured) return cleanup;
+        if (status && (!status.firebaseConfigured || !status.notificationsEnabled)) return cleanup;
       }
-      await registerNative(plugin);
+      await registerNative(plugin).catch(() => {});
     }
     return cleanup;
   } catch (error) {
@@ -310,10 +391,16 @@ export async function initializePush(options: PushInitOptions | (() => void)) {
   }
 }
 
-export async function togglePush(enable: boolean, ready: boolean, owner?: string | null) {
+export async function togglePush(
+  enable: boolean,
+  ready: boolean,
+  owner?: string | null,
+  onStep?: (label: string) => void,
+) {
   if (native) {
-    const plugin = await messaging();
+    const { plugin } = await loadMessaging();
     if (!enable) {
+      onStep?.("Menonaktifkan…");
       localStorage.removeItem(PUSH_FLAG_KEY);
       localStorage.removeItem(PUSH_OWNER_KEY);
       activeAddress = null;
@@ -322,37 +409,69 @@ export async function togglePush(enable: boolean, ready: boolean, owner?: string
       await plugin.removeAllDeliveredNotifications().catch(() => {});
       return;
     }
+
+    onStep?.("Memeriksa perangkat…");
     if (isAndroidNative) {
-      const status = await CentralNative.getStatus().catch(() => null);
+      const status = await withTimeout(
+        CentralNative.getStatus(),
+        8000,
+        "Gagal memeriksa status notifikasi Android.",
+      ).catch(() => null);
       if (status && !status.firebaseConfigured) {
         throw Error(
           "Konfigurasi Firebase (google-services.json) belum disertakan pada build APK ini.",
         );
       }
     }
-    const availability = await plugin.isAvailable().catch(() => ({ isAvailable: false }));
+    const availability = await withTimeout(
+      plugin.isAvailable(),
+      8000,
+      "Gagal memeriksa Google Play Services.",
+    ).catch(() => ({ isAvailable: false }));
     if (!availability.isAvailable) {
       throw Error(
         "Google Play Services diperlukan untuk menerima notifikasi push di perangkat ini.",
       );
     }
     if (!ready) throw Error("Layanan Firebase belum diaktifkan di server.");
-    if ((await plugin.requestPermissions()).receive !== "granted") {
-      throw Error("Izinkan notifikasi di pengaturan perangkat.");
+
+    onStep?.("Meminta izin…");
+    const perm = await plugin.requestPermissions();
+    if (perm.receive !== "granted") {
+      throw Error(
+        "Izin notifikasi belum diberikan. Tekan 'Pengaturan notifikasi Android' di bawah untuk mengizinkan.",
+      );
     }
-    localStorage.setItem(PUSH_FLAG_KEY, "1");
-    if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
+    if (isAndroidNative) {
+      const afterPerm = await CentralNative.getStatus().catch(() => null);
+      if (afterPerm && !afterPerm.notificationsEnabled) {
+        throw Error(
+          "Notifikasi dinonaktifkan di sistem Android. Tekan 'Pengaturan notifikasi Android' di bawah untuk mengaktifkannya.",
+        );
+      }
+    }
+
+    explicitRegistrationInProgress = true;
     try {
-      await registerNative(plugin);
+      onStep?.("Mendaftarkan perangkat…");
+      const fid = await obtainNativeFid(plugin);
+      onStep?.("Menyimpan ke server…");
+      await device({ fid });
+      activeAddress = { fid };
+      localStorage.setItem(PUSH_FLAG_KEY, "1");
+      if (owner) localStorage.setItem(PUSH_OWNER_KEY, owner);
     } catch (error) {
       localStorage.removeItem(PUSH_FLAG_KEY);
       localStorage.removeItem(PUSH_OWNER_KEY);
       throw error;
+    } finally {
+      explicitRegistrationInProgress = false;
     }
     return;
   }
 
   if (!enable) {
+    onStep?.("Menonaktifkan…");
     localStorage.removeItem(PUSH_FLAG_KEY);
     localStorage.removeItem(PUSH_OWNER_KEY);
     activeAddress = null;
@@ -371,9 +490,11 @@ export async function togglePush(enable: boolean, ready: boolean, owner?: string
       "Push perlu HTTPS dan peramban yang mendukungnya. Di iPhone, buka Central dari Layar Utama.",
     );
   }
+  onStep?.("Meminta izin…");
   if ((await Notification.requestPermission()) !== "granted") {
     throw Error("Izinkan notifikasi untuk Central di pengaturan peramban.");
   }
+  onStep?.("Mengaktifkan…");
   await navigator.serviceWorker.register("/push.js");
   const { pushManager } = await navigator.serviceWorker.ready;
   const { key } = await request("vapid");
@@ -394,7 +515,7 @@ export type PushDiagnostics = {
 
 export async function getPushDiagnostics(): Promise<PushDiagnostics> {
   if (native) {
-    const plugin = await messaging();
+    const { plugin } = await loadMessaging();
     const perm = await plugin.checkPermissions().catch(() => ({ receive: "prompt" as const }));
     const nativeStatus = isAndroidNative
       ? await CentralNative.getStatus().catch(() => ({
@@ -451,12 +572,14 @@ export async function openAndroidNotificationSettings() {
 export async function sendTestPush(ready: boolean) {
   if (native) {
     if (!ready) throw Error("Layanan Firebase belum diaktifkan di server.");
-    if (!activeAddress) {
-      const plugin = await messaging();
-      await registerNative(plugin);
-      throw Error("Sedang menyinkronkan perangkat. Coba kirim ulang beberapa detik lagi.");
+    let target = activeAddress;
+    if (!target) {
+      const { plugin } = await loadMessaging();
+      const fid = await obtainNativeFid(plugin);
+      target = { fid };
+      activeAddress = target;
     }
-    await request("action", { action: "testPush", value: activeAddress });
+    await request("action", { action: "testPush", value: target });
     return;
   }
   const registration = await navigator.serviceWorker?.getRegistration();

@@ -185,3 +185,55 @@ test("testPush memvalidasi autentikasi, alamat, pembatasan laju, dan kedaluwarsa
   await b("action", { action: "testPush", value: webSub }, 410);
   assert.equal((await b("feed")).subscribed, false);
 });
+
+test("profil, komentar CRUD, dan panel admin CRUD berjalan aman pada server lokal", async (t) => {
+  const { a, b, admin, publish } = await fixture(t);
+  await a("action", {
+    action: "profile",
+    fullName: "Rina Putri",
+    unit: "XI TKJ",
+    roleTitle: "Siswa",
+  });
+  assert.equal((await a("feed")).me.profile.fullName, "Rina Putri");
+
+  const { id: postId } = await admin("admin", publish);
+  const { id: cmId } = await a("action", { action: "comment", id: postId, text: "Terima kasih" });
+  await b("action", { action: "updateComment", id: cmId, text: "Bajak" }, 403);
+  await b("action", { action: "deleteComment", id: cmId }, 403);
+  await a("action", { action: "updateComment", id: cmId, text: "Terima kasih banyak!" });
+  const feedA = await a("feed");
+  assert.equal(feedA.posts[0].comments[0].text, "Terima kasih banyak!");
+  assert.equal(feedA.posts[0].comments[0].edited, true);
+  assert.equal(feedA.posts[0].comments[0].authorName, "Rina Putri");
+
+  await a("admin", undefined, 403);
+  const overview = await admin("admin");
+  assert.equal(overview.stats.posts, 1);
+  assert.equal(overview.stats.comments, 1);
+
+  await admin("admin", { action: "adminDeleteComment", id: cmId });
+  assert.equal((await a("feed")).posts[0].commentCount, 0);
+
+  await admin("admin", {
+    action: "updatePost",
+    id: postId,
+    channelId: publish.channelId,
+    title: "Jadwal Revisi",
+    text: "Mulai jam 10",
+    important: false,
+    broadcast: true,
+  });
+  assert.equal((await a("feed")).posts[0].title, "Jadwal Revisi");
+  await admin("admin", { action: "deletePost", id: postId });
+  assert.equal((await a("feed")).posts.length, 0);
+
+  await admin("admin", {
+    action: "updateChannel",
+    id: publish.channelId,
+    name: "Program Baru",
+    description: "Kegiatan baru",
+  });
+  assert.equal((await a("feed")).channels[0].name, "Program Baru");
+  await admin("admin", { action: "deleteChannel", id: publish.channelId });
+  assert.equal((await a("feed")).channels.length, 0);
+});
