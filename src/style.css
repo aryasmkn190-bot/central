@@ -740,6 +740,9 @@ dialog {
   padding: 25px;
   box-shadow: 0 20px 60px #10183022;
 }
+dialog.wide {
+  width: min(95vw, 720px);
+}
 dialog > * {
   flex-shrink: 0;
 }
@@ -1237,4 +1240,387 @@ dialog:has(.full) {
   border-radius: 10px;
   font-weight: 450;
   font-size: 16px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.avatarLg {
+  width: 64px;
+  height: 64px;
+  font-size: 22px;
+}
+.avatarEditor {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #f8fafd;
+}
+.avatarEditorControls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.avatarEditorBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.commentBtn.open {
+  border-color: #b7d0ff;
+  background: #edf3ff;
+  color: var(--blue);
+}
+.commentsSection {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding: 14px 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.commentsHeader {
+  font-size: 13.5px;
+  color: #202a40;
+}
+.commentsEmpty {
+  font-size: 13px;
+  color: var(--muted);
+}
+.commentsList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.commentItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.commentAvatar,
+.commentAvatarBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+}
+.commentAvatarBadge {
+  background: #e9f0ff;
+  color: var(--blue);
+  display: inline-grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.commentBody {
+  flex: 1;
+  min-width: 0;
+  background: #f6f8fc;
+  border: 1px solid #edf0f6;
+  border-radius: 12px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.commentMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.commentAuthor {
+  font-size: 13px;
+  font-weight: 650;
+  color: #162138;
+}
+.commentSub {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.commentTime {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.commentText {
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: #242e42;
+}
+.commentEditBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+.commentEditBox textarea {
+  width: 100%;
+  background: #fff;
+  border: 1px solid #cfd8e8;
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 13.5px;
+  margin-top: 0;
+}
+.commentActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.commentForm {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.commentForm input {
+  flex: 1;
+  min-width: 0;
+  background: #f4f6fa;
+  border: 1px solid #e4e9f2;
+  border-radius: 999px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  outline: none;
+}
+.commentForm input:focus {
+  background: #fff;
+  border-color: #92b5ff;
+}
+.commentSubmit {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  flex: none;
+}
+.roleTag {
+  font-size: 10.5px;
+  font-weight: 680;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e8f0ff;
+  color: var(--blue);
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 560;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef2f8;
+  color: #46536b;
+}
+.pill.warn {
+  background: #fff1e6;
+  color: #c25711;
+}
+.miniPrimary,
+.miniDanger,
+.miniGhost {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  gap: 5px;
+}
+.miniPrimary {
+  background: var(--blue);
+  color: #fff;
+}
+.miniDanger {
+  background: #d92d20;
+  color: #fff;
+}
+.miniGhost {
+  background: #fff;
+  border: 1px solid #dce3ef;
+  color: #2c3850;
+}
+.dangerText {
+  color: #c92a2a;
+}
+.dangerBtn {
+  background: #d92d20;
+  color: #fff;
+  height: 44px;
+  border-radius: 11px;
+  font-weight: 620;
+}
+.adminTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.adminTabs button {
+  flex: none;
+  height: 35px;
+  padding: 0 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #536079;
+  gap: 6px;
+  background: #f4f6fa;
+}
+.adminTabs button.active {
+  background: #e8f0ff;
+  color: var(--blue);
+}
+.adminTabs button span {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: inherit;
+}
+.adminSection {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.adminToolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.adminSearch {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  height: 38px;
+  border: 1px solid #dce3ef;
+  border-radius: 10px;
+  background: #f8fafd;
+  color: #6b7892;
+}
+dialog .adminSearch input {
+  border: 0;
+  margin-top: 0;
+  padding: 0;
+  background: transparent;
+  font-size: 13.5px;
+  outline: none;
+  height: 100%;
+}
+.adminList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.adminItem {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.adminItemHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.adminBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+.adminSnippet {
+  font-size: 13px;
+  color: #424f68;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.adminRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 3px;
+}
+.adminInlineForm {
+  border: 1px solid #d4e2ff;
+  background: #f7faff;
+  border-radius: 12px;
+  padding: 14px;
+  gap: 12px;
+}
+.adminMemberHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.adminMemberInfo {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.adminImagePreview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.adminImagePreview img {
+  width: 100%;
+  max-height: 180px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.statGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 540px) {
+  .statGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog.wide {
+    padding: 18px;
+  }
+}
+.statCard {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #f8fafd;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.statCard span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.statCard strong {
+  font-size: 22px;
+  color: #101c36;
 }

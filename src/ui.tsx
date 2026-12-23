@@ -70,10 +70,12 @@ export function Logo({ channel: c }: { channel: Channel }) {
 export function Modal({
   title,
   close,
+  wide = false,
   children,
 }: {
   title: string;
   close: () => void;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -83,7 +85,7 @@ export function Modal({
     return () => dialog?.close();
   }, []);
   return (
-    <dialog aria-label={title} ref={ref} onCancel={close}>
+    <dialog className={wide ? "wide" : undefined} aria-label={title} ref={ref} onCancel={close}>
       <div className="row">
         <h2>{title}</h2>
         <button type="button" aria-label="Tutup" onClick={close}>

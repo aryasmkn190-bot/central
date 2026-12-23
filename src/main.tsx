@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Bell,
   Bookmark,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -14,17 +15,26 @@ import {
   Inbox,
   Megaphone,
   Menu,
-  Plus,
   Radio,
   Search,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   UserRound,
   WifiOff,
   X,
 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type Dispatch,
+  type FormEvent,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin";
 import {
@@ -44,11 +54,13 @@ import {
   sendTestPush,
   togglePush,
 } from "./client";
-import { type Channel, type Feed, filteredPosts } from "./model";
+import { type Channel, type Feed, filteredPosts, type Post } from "./model";
 import { PostCard } from "./PostCard";
 import {
   emptyProfile,
   loadDemoProfile,
+  normalizeProfile,
+  prepareImageUpload,
   profileFromUser,
   profileInitials,
   saveUserProfile,
@@ -84,15 +96,23 @@ function rememberPendingPost(postId: string | null) {
   if (postId) sessionStorage.setItem(PENDING_POST_KEY, postId);
 }
 
-function AvatarBadge({ profile, email }: { profile: UserProfile; email: string | null }) {
-  if (profile.fullName) {
-    return (
-      <span className="avatarBadge" aria-hidden="true">
-        {profileInitials(profile.fullName, email)}
-      </span>
-    );
+function AvatarBadge({
+  profile,
+  email,
+  large = false,
+}: {
+  profile: UserProfile;
+  email: string | null;
+  large?: boolean;
+}) {
+  if (profile.avatar) {
+    return <img className={large ? "avatar avatarLg" : "avatar"} src={profile.avatar} alt="" />;
   }
-  return <img className="avatar" src="/images/avatar.webp" alt="" />;
+  return (
+    <span className={large ? "avatarBadge avatarLg" : "avatarBadge"} aria-hidden="true">
+      {profileInitials(profile.fullName, email)}
+    </span>
+  );
 }
 
 function Root() {
@@ -152,7 +172,7 @@ function App({
   email: string | null;
   ownerKey: string | null;
   profile: UserProfile;
-  setProfile: (next: UserProfile) => void;
+  setProfile: Dispatch<SetStateAction<UserProfile>>;
 }) {
   const [feed, setFeed] = useState<Feed>({
     posts: [],
@@ -184,14 +204,21 @@ function App({
   const [promptDismissed, setPromptDismissed] = useState(false);
   const [profileDismissed, setProfileDismissed] = useState(false);
   const [profileDraft, setProfileDraft] = useState<UserProfile>(profile);
+  const [avatarPendingData, setAvatarPendingData] = useState<string | undefined>(undefined);
+  const [avatarRemovePending, setAvatarRemovePending] = useState(false);
   const [profileError, setProfileError] = useState("");
+  const [editingPost, setEditingPost] = useState<Post | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const pending = useRef(0);
+  const profileRef = useRef(profile);
+  const syncedMetaProfile = useRef(false);
   const backState = useRef({ modal: "", drawer: false, query: "", view: "home" });
 
   useEffect(() => {
+    profileRef.current = profile;
     setProfileDraft(profile);
   }, [profile]);
 
@@ -216,6 +243,23 @@ function App({
       if (revision === pending.current) {
         setFeed(data);
         if (auth) setAdmin(data.isAdmin ? "admin" : "");
+        if (data.me?.profile) {
+          const serverProfile = normalizeProfile(data.me.profile);
+          if (serverProfile.fullName || serverProfile.avatar) {
+            setProfile(serverProfile);
+          } else if (profileRef.current.fullName && !syncedMetaProfile.current) {
+            syncedMetaProfile.current = true;
+            void request("action", {
+              action: "profile",
+              fullName: profileRef.current.fullName,
+              identityNumber: profileRef.current.identityNumber,
+              unit: profileRef.current.unit,
+              roleTitle: profileRef.current.roleTitle,
+              phone: profileRef.current.phone,
+              bio: profileRef.current.bio,
+            }).catch(() => {});
+          }
+        }
         const unread = data.posts.filter((post) => !post.seen).length;
         document.title = unread
           ? `(${unread}) Central — Pusat Informasi`
@@ -233,7 +277,7 @@ function App({
         );
       }
     }
-  }, []);
+  }, [setProfile]);
 
   const go = useCallback((dest: string) => {
     setQuery("");
@@ -344,17 +388,38 @@ function App({
     };
   }, [go, refresh, refreshPushDiagnostics, toast]);
 
-  const close = () => setModal("");
-  const open = (id: string) => {
+  const close = () => {
+    setModal("");
+    setEditingPost(null);
+  };
+  const open = (id: string, editTarget: Post | null = null) => {
     setDrawer(false);
+    setEditingPost(editTarget);
     setModal(id);
     setPushStatus("");
     setPushMessage("");
     setPushStep("");
     setProfileError("");
     if (id === "settings") void refreshPushDiagnostics();
-    if (id === "profile") setProfileDraft(profile);
+    if (id === "profile") {
+      setProfileDraft(profile);
+      setAvatarPendingData(undefined);
+      setAvatarRemovePending(false);
+    }
   };
+  async function handleAvatarSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setProfileError("");
+    try {
+      const prepared = await prepareImageUpload(file, 512);
+      setAvatarPendingData(prepared);
+      setAvatarRemovePending(false);
+    } catch (e) {
+      setProfileError((e as Error).message);
+    }
+  }
   async function act(action: string, id: string, value?: unknown, message?: string) {
     try {
       await request("action", { action, id, value });
@@ -369,9 +434,15 @@ function App({
     setBusy(true);
     setProfileError("");
     try {
-      const saved = await saveUserProfile(profileDraft);
+      const saved = await saveUserProfile(profileDraft, {
+        avatarData: avatarPendingData,
+        removeAvatar: avatarRemovePending,
+      });
       setProfile(saved);
       setProfileDraft(saved);
+      setAvatarPendingData(undefined);
+      setAvatarRemovePending(false);
+      await refresh();
       close();
       toast("Profil dan identitas diri diperbarui");
     } catch (e) {
@@ -497,10 +568,10 @@ function App({
               <button
                 type="button"
                 className="bell"
-                aria-label={admin ? "Buat pengumuman" : "Ruang Admin"}
+                aria-label={admin ? "Panel Admin" : "Ruang Admin"}
                 onClick={() => open("admin")}
               >
-                {admin ? <Plus size={22} /> : <ShieldCheck size={21} />}
+                <ShieldCheck size={21} />
               </button>
             )}
             <button
@@ -573,8 +644,8 @@ function App({
             <div className="asidebottom">
               {(!auth || admin) && (
                 <button type="button" onClick={() => open("admin")}>
-                  {admin ? <Plus size={20} /> : <ShieldCheck size={20} />}
-                  {admin ? "Buat pengumuman" : "Ruang Admin"}
+                  <ShieldCheck size={20} />
+                  {admin ? "Panel Admin" : "Ruang Admin"}
                 </button>
               )}
               <button type="button" onClick={() => open("settings")}>
@@ -721,9 +792,13 @@ function App({
                 post={p}
                 channel={c}
                 act={act}
+                refresh={refresh}
+                onEditPost={(post) => open("admin", post)}
                 go={go}
                 toast={toast}
                 admin={!!admin}
+                adminKey={admin}
+                isDetail={view === `post/${p.id}`}
               />
             );
           })}
@@ -896,7 +971,7 @@ function App({
           )}
           {(!auth || admin) && (
             <button className="blue" type="button" onClick={() => open("admin")}>
-              Ruang Admin <ChevronRight size={15} />
+              {admin ? "Panel Admin" : "Ruang Admin"} <ChevronRight size={15} />
             </button>
           )}
           {auth && (
@@ -924,6 +999,54 @@ function App({
       {modal === "profile" && (
         <Modal title="Profil & Identitas Diri" close={() => open("settings")}>
           <form onSubmit={handleProfileSubmit}>
+            <div className="avatarEditor">
+              <AvatarBadge
+                profile={{
+                  ...profileDraft,
+                  avatar: avatarRemovePending ? null : (avatarPendingData ?? profileDraft.avatar),
+                }}
+                email={email}
+                large
+              />
+              <div className="avatarEditorControls">
+                <input
+                  ref={avatarInput}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  aria-label="Upload foto profil"
+                  className="srOnly"
+                  onChange={handleAvatarSelected}
+                />
+                <div className="avatarEditorBtns">
+                  <button
+                    type="button"
+                    className="miniPrimary"
+                    disabled={busy}
+                    onClick={() => avatarInput.current?.click()}
+                  >
+                    <Camera size={14} />
+                    {avatarPendingData || (!avatarRemovePending && profileDraft.avatar)
+                      ? "Ganti foto"
+                      : "Upload foto"}
+                  </button>
+                  {(avatarPendingData || (!avatarRemovePending && profileDraft.avatar)) && (
+                    <button
+                      type="button"
+                      className="miniGhost dangerText"
+                      disabled={busy}
+                      onClick={() => {
+                        setAvatarPendingData(undefined);
+                        setAvatarRemovePending(true);
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      Hapus foto
+                    </button>
+                  )}
+                </div>
+                <small>Format PNG, JPG, atau WebP · Maks. 2 MB</small>
+              </div>
+            </div>
             <label>
               Nama lengkap
               <input
@@ -1017,7 +1140,9 @@ function App({
       {modal === "admin" && (
         <Admin
           channels={channels}
+          initialEditPost={editingPost}
           close={close}
+          go={go}
           admin={admin}
           setAdmin={setAdmin}
           done={(msg) => {

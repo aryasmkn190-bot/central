@@ -46,6 +46,41 @@ test("pencarian, ikuti, reaksi, dan tautan detail", async ({ page }) => {
   await expect(post).toContainText("Pulau Padar");
 });
 
+test("komentar CRUD oleh pengguna serta edit dan hapus pengumuman di Panel Admin", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const post = page.locator("article").first();
+  await post.getByLabel("Komentar").click();
+  await post.getByLabel("Tulis komentar").fill("Informasi sangat membantu");
+  await post.getByLabel("Kirim komentar").click();
+  await expect(post).toContainText("Informasi sangat membantu");
+  await post.getByRole("button", { name: "Edit", exact: true }).click();
+  await post.getByLabel("Edit komentar").fill("Informasi sangat membantu sekali!");
+  await post
+    .locator(".commentsSection")
+    .getByRole("button", { name: "Simpan", exact: true })
+    .click();
+  await expect(post).toContainText("Informasi sangat membantu sekali!");
+  await expect(post).toContainText("diedit");
+  await post.getByRole("button", { name: "Hapus", exact: true }).click();
+  await post.getByRole("button", { name: "Ya, hapus" }).click();
+  await expect(post).not.toContainText("Informasi sangat membantu sekali!");
+
+  await page.getByRole("button", { name: "Ruang Admin" }).click();
+  await page.getByLabel("Kunci admin").fill(process.env.CENTRAL_TEST_KEY ?? "");
+  await page.getByRole("button", { name: "Masuk" }).click();
+  await page.getByRole("tab", { name: /Pengumuman/ }).click();
+  const firstItem = page.locator(".adminItem").first();
+  await firstItem.getByRole("button", { name: "Edit" }).click();
+  await page.getByLabel("Judul").fill("Judul Sudah Diedit Admin");
+  await page.getByRole("button", { name: "Simpan perubahan" }).click();
+  await expect(page.locator(".adminItem").first()).toContainText("Judul Sudah Diedit Admin");
+  await page.locator(".adminItem").first().getByRole("button", { name: "Hapus" }).click();
+  await page.locator(".adminItem").first().getByRole("button", { name: "Ya, hapus" }).click();
+  await expect(page.locator(".adminList")).not.toContainText("Judul Sudah Diedit Admin");
+});
+
 test("service worker menampilkan push simulasi dengan ID pengumuman", async ({
   page,
   context,

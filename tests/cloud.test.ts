@@ -35,21 +35,26 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
   await pg.exec(readFileSync("supabase/migrations/001_central.sql", "utf8"));
   assert.equal(((await inspect()).check_table_access as string[]).length, 7);
   await pg.exec(readFileSync("supabase/migrations/002_hardening.sql", "utf8"));
+  await pg.exec(readFileSync("supabase/migrations/003_admin_comments_profiles.sql", "utf8"));
   await t.test("inventaris, RLS, izin RPC dan batas gambar privat", async () => {
     const report = await inspect();
     assert.deepEqual(report.central_tables, [
       "actions",
       "admins",
       "channels",
+      "comments",
       "devices",
       "following",
       "posts",
+      "profiles",
       "queue",
     ]);
     assert.deepEqual(report.central_functions, [
+      "central_admin_overview(uuid)",
       "central_claim()",
       "central_feed(uuid,uuid)",
       "central_finish(jsonb)",
+      "central_media_targets(uuid,text,uuid)",
       "central_write(uuid,uuid,jsonb)",
     ]);
     assert.deepEqual(report.check_rpc_access, []);
@@ -84,9 +89,13 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
         for (const sql of [
           "select public.central_feed(null,null)",
           "select public.central_write(null,null,null)",
+          "select public.central_admin_overview(null)",
+          "select public.central_media_targets(null,null,null)",
           "select public.central_claim()",
           "select public.central_finish(null)",
           "select * from central.admins",
+          "select * from central.profiles",
+          "select * from central.comments",
           `insert into central.admins values ('${member}')`,
         ]) {
           await assert.rejects(pg.query(sql), /permission denied/);
@@ -123,6 +132,12 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
       return;
     }
     const prefix = "/storage/v1/object/central-images/";
+    if (route === "/storage/v1/object/central-images" && req.method === "DELETE") {
+      const parsed = JSON.parse(Buffer.concat(data).toString() || "{}") as { prefixes?: string[] };
+      for (const p of parsed.prefixes ?? []) uploads.delete(p);
+      res.end(JSON.stringify([]));
+      return;
+    }
     if (route?.startsWith(prefix)) {
       const path = route.slice(prefix.length);
       uploads.set(path, Buffer.concat(data));
@@ -145,15 +160,22 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
       return;
     }
     try {
-      const query =
-        route === "/rest/v1/rpc/central_feed"
-          ? "select public.central_feed($1,$2) as result"
-          : route === "/rest/v1/rpc/central_write"
-            ? "select public.central_write($1,$2,$3) as result"
-            : "";
+      let query = "";
+      let args: unknown[] = [];
+      if (route === "/rest/v1/rpc/central_feed") {
+        query = "select public.central_feed($1,$2) as result";
+        args = [body.actor, body.installation_id];
+      } else if (route === "/rest/v1/rpc/central_write") {
+        query = "select public.central_write($1,$2,$3) as result";
+        args = [body.actor, body.installation_id, JSON.stringify(body.payload)];
+      } else if (route === "/rest/v1/rpc/central_admin_overview") {
+        query = "select public.central_admin_overview($1) as result";
+        args = [body.actor];
+      } else if (route === "/rest/v1/rpc/central_media_targets") {
+        query = "select public.central_media_targets($1,$2,$3) as result";
+        args = [body.actor, body.kind, body.target_id];
+      }
       if (!query) throw Error(String(route));
-      const args = [body.actor, body.installation_id];
-      if (body.payload) args.push(JSON.stringify(body.payload));
       const { rows } = await pg.query<{ result: unknown }>(query, args);
       res.end(JSON.stringify(rows[0].result));
     } catch (error) {
@@ -419,6 +441,138 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
         JSON.stringify(secondBatch.map((row) => ({ ...row, status: "sent" }))),
       ]);
       assert.equal((await claim()).length, 0);
+    },
+  );
+  await t.test(
+    "profil dengan foto avatar, komentar CRUD, dan panel admin CRUD menjaga otorisasi ketat",
+    async () => {
+      await pg.exec(
+        `reset role; update auth.users set email='member@example.org', email_confirmed_at=now() where id='${member}'; update auth.users set email='guest@example.org', email_confirmed_at=now() where id='${guest}'; set role service_role`,
+      );
+      const pngBytes = readFileSync("public/icon.png");
+      const pngDataUrl = `data:image/png;base64,${pngBytes.toString("base64")}`;
+
+      // Avatar upload & removal
+      await call(
+        member,
+        "action",
+        { action: "profile", fullName: "Siti Rahma", avatar: "data:image/png;base64,YWJj" },
+        400,
+      );
+      await call(member, "action", {
+        action: "profile",
+        fullName: "Siti Rahma",
+        identityNumber: "202601",
+        unit: "XII RPL 1",
+        roleTitle: "Siswa",
+        phone: "08123456",
+        bio: "Aktif",
+        avatar: pngDataUrl,
+      });
+      const memberFeed = await call(member, "feed");
+      assert.equal(memberFeed.me.profile.fullName, "Siti Rahma");
+      assert.match(memberFeed.me.profile.avatar, /\/object\/sign\/central-images\/avatars\//);
+
+      // Comments CRUD + ownership + moderation
+      const { id: privPostId } = await call(admin, "admin", {
+        ...post,
+        title: "Khusus Pengikut",
+        broadcast: false,
+      });
+      await call(guest, "action", { action: "comment", id: privPostId, text: "Tidak boleh" }, 403);
+      await call(member, "action", { action: "follow", id, value: true });
+      const { id: commentId } = await call(member, "action", {
+        action: "comment",
+        id: privPostId,
+        text: "Siap hadir!",
+      });
+      await call(
+        guest,
+        "action",
+        { action: "updateComment", id: commentId, text: "Edit orang lain" },
+        403,
+      );
+      await call(guest, "action", { action: "deleteComment", id: commentId }, 403);
+      await call(member, "action", {
+        action: "updateComment",
+        id: commentId,
+        text: "Siap hadir tepat waktu!",
+      });
+      const afterEdit = (await call(member, "feed")).posts.find(
+        (p: { id: string }) => p.id === privPostId,
+      );
+      assert.equal(afterEdit.commentCount, 1);
+      assert.equal(afterEdit.comments[0].text, "Siap hadir tepat waktu!");
+      assert.equal(afterEdit.comments[0].edited, true);
+      assert.equal(afterEdit.comments[0].mine, true);
+      assert.equal(afterEdit.comments[0].authorName, "Siti Rahma");
+      assert.match(afterEdit.comments[0].authorAvatar, /\/object\/sign\/central-images\/avatars\//);
+
+      // Admin overview & CRUD
+      await call(member, "admin", undefined, 403);
+      const overview = await call(admin, "admin");
+      assert.ok(overview.stats.posts >= 1);
+      assert.equal(overview.stats.comments, 1);
+      assert.equal(overview.members.length, 3);
+      assert.equal(overview.comments[0].id, commentId);
+
+      // Admin moderates comment
+      await call(admin, "admin", { action: "adminDeleteComment", id: commentId });
+      assert.equal((await call(admin, "admin")).stats.comments, 0);
+
+      // Admin edits & deletes post
+      await call(admin, "admin", {
+        action: "updatePost",
+        id: privPostId,
+        channelId: id,
+        title: "Khusus Pengikut (Revisi)",
+        text: "Jadwal dipindahkan ke pukul 10.00",
+        important: false,
+        broadcast: true,
+      });
+      const editedPost = (await call(guest, "feed")).posts.find(
+        (p: { id: string }) => p.id === privPostId,
+      );
+      assert.equal(editedPost.title, "Khusus Pengikut (Revisi)");
+      assert.ok(editedPost.editedAt);
+      await call(admin, "admin", { action: "deletePost", id: privPostId });
+      assert.equal(
+        (await call(guest, "feed")).posts.find((p: { id: string }) => p.id === privPostId),
+        undefined,
+      );
+
+      // Admin updates & deletes channel
+      const { id: tempCh } = await call(admin, "admin", {
+        action: "channel",
+        name: "Sementara",
+        description: "Deskripsi awal",
+      });
+      await call(admin, "admin", {
+        action: "updateChannel",
+        id: tempCh,
+        name: "Sementara Revisi",
+        description: "Deskripsi baru",
+      });
+      await call(admin, "admin", { action: "deleteChannel", id: tempCh });
+      assert.equal(
+        (await call(admin, "feed")).channels.find((c: { id: string }) => c.id === tempCh),
+        undefined,
+      );
+
+      // Admin role management & safeguards
+      await call(admin, "admin", { action: "setAdmin", id: admin, value: false }, 400);
+      await call(admin, "admin", { action: "setAdmin", id: member, value: true });
+      assert.equal((await call(member, "feed")).isAdmin, true);
+      await call(admin, "admin", { action: "setAdmin", id: member, value: false });
+      assert.equal((await call(member, "feed")).isAdmin, false);
+
+      // Avatar removal
+      await call(member, "action", {
+        action: "profile",
+        fullName: "Siti Rahma",
+        removeAvatar: true,
+      });
+      assert.equal((await call(member, "feed")).me.profile.avatar, null);
     },
   );
 });

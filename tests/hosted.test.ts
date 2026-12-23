@@ -88,6 +88,30 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
     await route.fulfill({ json });
   });
   let verified = false;
+  let savedServerProfile: Record<string, unknown> = {
+    fullName: "",
+    identityNumber: "",
+    unit: "",
+    roleTitle: "",
+    phone: "",
+    bio: "",
+    avatar: null,
+  };
+  await page.route("**/api/action", async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    if (body.action === "profile") {
+      savedServerProfile = {
+        fullName: body.fullName ?? "",
+        identityNumber: body.identityNumber ?? "",
+        unit: body.unit ?? "",
+        roleTitle: body.roleTitle ?? "",
+        phone: body.phone ?? "",
+        bio: body.bio ?? "",
+        avatar: body.removeAvatar ? null : (body.avatar ?? savedServerProfile.avatar ?? null),
+      };
+    }
+    await route.fulfill({ json: { ok: true } });
+  });
   await page.route("**/api/feed", async (route) => {
     const headers = route.request().headers();
     verified =
@@ -95,7 +119,14 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
       !!headers["x-installation"] &&
       !headers["x-admin"];
     await route.fulfill({
-      json: { posts: [], channels: [], isAdmin: false, subscribed: false, nativeReady: false },
+      json: {
+        me: { id: user.id, profile: savedServerProfile },
+        posts: [],
+        channels: [],
+        isAdmin: false,
+        subscribed: false,
+        nativeReady: false,
+      },
     });
   });
   await page.clock.install();
@@ -127,9 +158,11 @@ test("web produksi meminta OTP, mengirim token pengguna dan menyembunyikan kontr
   await page.getByLabel("Nama lengkap").fill("Budi Santoso");
   await page.getByLabel("Nomor identitas (NIS / NIP / ID Anggota)").fill("2026001");
   await page.getByLabel("Unit / Kelas / Instansi").fill("XII RPL 1");
+  await page.getByLabel("Upload foto profil").setInputFiles("public/icon.png");
   await page.getByRole("button", { name: "Simpan profil" }).click();
   await page.getByText("Budi Santoso").first().waitFor();
   assert.equal(profileUpdates, 1);
+  assert.equal(typeof savedServerProfile.avatar, "string");
   await page.getByLabel("Profil dan pengaturan").click();
   await page.getByText("XII RPL 1 · 2026001").waitFor();
   await page.getByText("Keluar dari akun").click();

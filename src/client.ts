@@ -111,6 +111,7 @@ export async function request(path: string, body?: unknown, key?: string) {
         {
           400: "Periksa isian Anda.",
           403: auth ? "Akses ditolak. Periksa peran akun." : "Kunci admin tidak valid.",
+          404: "Data tidak ditemukan.",
           409: "Nama saluran sudah ada.",
           410: "Registrasi perangkat kedaluwarsa. Aktifkan ulang notifikasi.",
           429: "Tunggu sebentar sebelum mengirim uji notifikasi lagi.",

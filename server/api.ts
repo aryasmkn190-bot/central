@@ -5,12 +5,39 @@ import { z } from "zod";
 import { expiredDestination } from "../cloud/address.mjs";
 import { reactions } from "../src/model.ts";
 import { hash } from "./database.ts";
-import { address, nativeReady, sendTest, vapid } from "./push.ts";
+import { address, flush, nativeReady, sendTest, vapid } from "./push.ts";
 
 const label = z.string().trim().min(1).max(80);
+const imageData = z.string().max(2800000);
+const commentText = z.string().trim().min(1).max(1000);
+
+function validateImageData(image: string) {
+  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+=*)$/.exec(image);
+  if (!match) return false;
+  const bytes = Buffer.from(match[2], "base64");
+  const type = match[1];
+  const signature = bytes.subarray(0, 12).toString("hex");
+  return (
+    bytes.length <= 2097152 &&
+    (
+      { png: /^89504e470d0a1a0a/, jpeg: /^ffd8ff/, webp: /^52494646.{8}57454250/ } as Record<
+        string,
+        RegExp
+      >
+    )[type].test(signature)
+  );
+}
+
 const adminInput = z.discriminatedUnion("action", [
   z.object({ action: z.literal("login") }),
   z.object({ action: z.literal("channel"), name: label.max(38), description: label.max(80) }),
+  z.object({
+    action: z.literal("updateChannel"),
+    id: label,
+    name: label.max(38),
+    description: label.max(80),
+  }),
+  z.object({ action: z.literal("deleteChannel"), id: label }),
   z.object({
     action: z.literal("publish"),
     channelId: label,
@@ -19,8 +46,24 @@ const adminInput = z.discriminatedUnion("action", [
     important: z.boolean(),
     broadcast: z.boolean(),
     notify: z.boolean(),
+    image: imageData.optional(),
   }),
+  z.object({
+    action: z.literal("updatePost"),
+    id: label,
+    channelId: label,
+    title: label,
+    text: z.string().trim().min(1).max(3000),
+    important: z.boolean(),
+    broadcast: z.boolean(),
+    image: imageData.optional(),
+    removeImage: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal("deletePost"), id: label }),
+  z.object({ action: z.literal("adminDeleteComment"), id: label }),
+  z.object({ action: z.literal("flushQueue") }),
 ]);
+
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("follow"), id: label, value: z.boolean() }),
   z.object({ action: z.literal("save"), id: label, value: z.boolean() }),
@@ -28,7 +71,22 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("react"), id: label, value: z.enum(reactions).nullable() }),
   z.object({ action: z.literal("device"), value: address.nullable() }),
   z.object({ action: z.literal("testPush"), value: address }),
+  z.object({
+    action: z.literal("profile"),
+    fullName: z.string().trim().min(1).max(80),
+    identityNumber: z.string().trim().max(40).default(""),
+    unit: z.string().trim().max(60).default(""),
+    roleTitle: z.string().trim().max(60).default(""),
+    phone: z.string().trim().max(24).default(""),
+    bio: z.string().trim().max(160).default(""),
+    avatar: imageData.optional(),
+    removeAvatar: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal("comment"), id: label, text: commentText }),
+  z.object({ action: z.literal("updateComment"), id: label, text: commentText }),
+  z.object({ action: z.literal("deleteComment"), id: label }),
 ]);
+
 const testCooldown = new Map<string, number>();
 const TEST_COOLDOWN_MS = 15000;
 function allowTest(member: string) {
@@ -39,6 +97,7 @@ function allowTest(member: string) {
   if ((testCooldown.get(member) ?? 0) > now) return false;
   return true;
 }
+
 export function api(
   db: DatabaseSync,
   options: { testSender?: (db: DatabaseSync, dest: unknown) => Promise<unknown> } = {},
@@ -57,7 +116,7 @@ export function api(
     }
     next();
   });
-  app.use(express.json({ limit: "32kb" }));
+  app.use(express.json({ limit: "4mb" }));
   app.get("/health", (_req, res) =>
     res.json({ ok: !!db.prepare("SELECT 1 FROM posts LIMIT 1").all() }),
   );
@@ -76,6 +135,10 @@ export function api(
     }
     next();
   });
+  function isAdminRequest(req: express.Request) {
+    const row = db.prepare("SELECT value FROM settings WHERE key='admin'").get();
+    return !!row && row.value === hash(req.get("X-Admin") ?? "");
+  }
   app.get("/feed", (_req, res) => {
     const member = res.locals.member;
     const channels = db
@@ -98,25 +161,173 @@ export function api(
       const c = counts.get(r.post);
       if (c) c[String(r.reaction)] = (c[String(r.reaction)] ?? 0) + Number(r.total);
     }
+    const allComments = db
+      .prepare(
+        `SELECT c.id,c.post,c.member,c.body,c.time,c.editedAt,
+        pr.fullName,pr.roleTitle,pr.unit,pr.avatar
+        FROM comments c LEFT JOIN profiles pr ON pr.member=c.member
+        ORDER BY c.time ASC, c.rowid ASC`,
+      )
+      .all() as Array<Record<string, unknown>>;
+    const commentsByPost = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of allComments) {
+      const pid = String(row.post);
+      const list = commentsByPost.get(pid) ?? [];
+      list.push({
+        id: String(row.id),
+        postId: pid,
+        memberId: String(row.member),
+        authorName: String(row.fullName || "").trim() || "Anggota",
+        authorSubtitle: [row.roleTitle, row.unit].filter(Boolean).join(" · "),
+        authorAvatar: row.avatar ? String(row.avatar) : null,
+        isAdmin: false,
+        mine: String(row.member) === member,
+        text: String(row.body),
+        time: Number(row.time),
+        edited: row.editedAt != null,
+        editedAt: row.editedAt != null ? Number(row.editedAt) : null,
+      });
+      commentsByPost.set(pid, list);
+    }
+    const pr = db.prepare("SELECT * FROM profiles WHERE member=?").get(member) as
+      | Record<string, unknown>
+      | undefined;
     res.json({
+      me: {
+        id: member,
+        profile: {
+          fullName: String(pr?.fullName ?? ""),
+          identityNumber: String(pr?.identityNumber ?? ""),
+          unit: String(pr?.unit ?? ""),
+          roleTitle: String(pr?.roleTitle ?? ""),
+          phone: String(pr?.phone ?? ""),
+          bio: String(pr?.bio ?? ""),
+          avatar: pr?.avatar ? String(pr.avatar) : null,
+        },
+      },
       channels,
-      posts: posts.map((p) => ({
-        ...p,
-        important: !!p.important,
-        broadcast: !!p.broadcast,
-        seen: !!p.seen,
-        saved: !!p.saved,
-        counts: counts.get(p.id),
-      })),
+      posts: posts.map((p) => {
+        const postComments = commentsByPost.get(String(p.id)) ?? [];
+        return {
+          ...p,
+          important: !!p.important,
+          broadcast: !!p.broadcast,
+          seen: !!p.seen,
+          saved: !!p.saved,
+          editedAt: p.editedAt != null ? Number(p.editedAt) : null,
+          counts: counts.get(p.id),
+          commentCount: postComments.length,
+          comments: postComments,
+        };
+      }),
       subscribed: !!db.prepare("SELECT 1 FROM devices WHERE member=?").get(member),
       nativeReady,
     });
   });
   app.get("/vapid", (_req, res) => res.json({ key: vapid(db).publicKey }));
-  app.post("/admin", (req, res) => {
-    const row = db.prepare("SELECT value FROM settings WHERE key='admin'").get();
-    if (!row || row.value !== hash(req.get("X-Admin") ?? "")) return res.sendStatus(403);
+  app.get("/admin", (req, res) => {
+    if (!isAdminRequest(req)) return res.sendStatus(403);
+    const member = res.locals.member;
+    const channels = db
+      .prepare(
+        `SELECT c.id,c.name,c.description,
+        c.followers+(SELECT count(*) FROM following WHERE channel=c.id) followers,
+        (SELECT count(*) FROM posts WHERE channelId=c.id) postCount
+        FROM channels c ORDER BY c.rowid ASC`,
+      )
+      .all();
+    const posts = db
+      .prepare(
+        `SELECT p.id,p.channelId,c.name channelName,p.title,p.text,p.image,p.important,p.broadcast,p.time,p.editedAt,
+        (SELECT count(*) FROM actions WHERE seen=1 AND post=p.id) readers,
+        (SELECT count(*) FROM comments WHERE post=p.id) commentCount
+        FROM posts p JOIN channels c ON c.id=p.channelId ORDER BY p.time DESC, p.rowid DESC`,
+      )
+      .all()
+      .map((p) => ({
+        ...p,
+        important: !!p.important,
+        broadcast: !!p.broadcast,
+        editedAt: p.editedAt != null ? Number(p.editedAt) : null,
+      }));
+    const members = db
+      .prepare(
+        `SELECT m.id,pr.fullName,pr.identityNumber,pr.unit,pr.roleTitle,pr.phone,pr.bio,pr.avatar,
+        (SELECT count(*) FROM devices d WHERE d.member=m.id) devices
+        FROM members m LEFT JOIN profiles pr ON pr.member=m.id`,
+      )
+      .all()
+      .map((m) => ({
+        id: String(m.id),
+        email: `anggota-${String(m.id).slice(0, 6)}@lokal`,
+        fullName: String(m.fullName ?? ""),
+        identityNumber: String(m.identityNumber ?? ""),
+        unit: String(m.unit ?? ""),
+        roleTitle: String(m.roleTitle ?? ""),
+        phone: String(m.phone ?? ""),
+        bio: String(m.bio ?? ""),
+        avatar: m.avatar ? String(m.avatar) : null,
+        isAdmin: String(m.id) === member,
+        isSelf: String(m.id) === member,
+        devices: Number(m.devices ?? 0),
+      }));
+    const comments = db
+      .prepare(
+        `SELECT cm.id,cm.post postId,p.title postTitle,c.name channelName,cm.member memberId,
+        cm.body text,cm.time,cm.editedAt,pr.fullName,pr.avatar
+        FROM comments cm
+        JOIN posts p ON p.id=cm.post
+        JOIN channels c ON c.id=p.channelId
+        LEFT JOIN profiles pr ON pr.member=cm.member
+        ORDER BY cm.time DESC LIMIT 100`,
+      )
+      .all()
+      .map((cm) => ({
+        id: String(cm.id),
+        postId: String(cm.postId),
+        postTitle: String(cm.postTitle ?? ""),
+        channelName: String(cm.channelName ?? ""),
+        memberId: String(cm.memberId),
+        authorName: String(cm.fullName || "").trim() || "Anggota",
+        authorEmail: `anggota-${String(cm.memberId).slice(0, 6)}@lokal`,
+        authorAvatar: cm.avatar ? String(cm.avatar) : null,
+        text: String(cm.text),
+        time: Number(cm.time),
+        edited: cm.editedAt != null,
+      }));
+    res.json({
+      stats: {
+        posts: posts.length,
+        channels: channels.length,
+        members: members.length,
+        admins: 1,
+        devices: Number(
+          (db.prepare("SELECT count(*) n FROM devices").get() as { n: number })?.n ?? 0,
+        ),
+        pendingQueue: Number(
+          (db.prepare("SELECT count(*) n FROM queue WHERE attempts<5").get() as { n: number })?.n ??
+            0,
+        ),
+        comments: Number(
+          (db.prepare("SELECT count(*) n FROM comments").get() as { n: number })?.n ?? 0,
+        ),
+      },
+      channels,
+      posts,
+      members,
+      comments,
+    });
+  });
+  app.post("/admin", async (req, res) => {
+    if (!isAdminRequest(req)) return res.sendStatus(403);
     const data = adminInput.parse(req.body);
+    if (data.action === "flushQueue") {
+      let processed = 0;
+      await flush(db, async () => {
+        processed++;
+      });
+      return res.json({ processed });
+    }
     const id = randomUUID();
     if (data.action === "channel") {
       if (
@@ -126,17 +337,50 @@ export function api(
       )
         return res.sendStatus(409);
       db.prepare("INSERT INTO following VALUES(?,?)").run(res.locals.member, id);
-    }
-    if (data.action === "publish") {
-      if (!db.prepare("SELECT 1 FROM channels WHERE id=?").get(data.channelId))
-        return res.sendStatus(404);
+    } else if (data.action === "updateChannel") {
+      try {
+        const changed = db
+          .prepare("UPDATE channels SET name=?,description=? WHERE id=?")
+          .run(data.name, data.description, data.id).changes;
+        if (!changed) return res.sendStatus(404);
+      } catch {
+        return res.sendStatus(409);
+      }
+      return res.json({ id: data.id });
+    } else if (data.action === "deleteChannel") {
+      if (!db.prepare("SELECT 1 FROM channels WHERE id=?").get(data.id)) return res.sendStatus(404);
       db.exec("BEGIN");
       try {
-        db.prepare("INSERT INTO posts VALUES(?,?,?,?,NULL,?,'{}',?,?)").run(
+        db.prepare(
+          "DELETE FROM comments WHERE post IN (SELECT id FROM posts WHERE channelId=?)",
+        ).run(data.id);
+        db.prepare(
+          "DELETE FROM actions WHERE post IN (SELECT id FROM posts WHERE channelId=?)",
+        ).run(data.id);
+        db.prepare("DELETE FROM queue WHERE post IN (SELECT id FROM posts WHERE channelId=?)").run(
+          data.id,
+        );
+        db.prepare("DELETE FROM posts WHERE channelId=?").run(data.id);
+        db.prepare("DELETE FROM following WHERE channel=?").run(data.id);
+        db.prepare("DELETE FROM channels WHERE id=?").run(data.id);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      return res.json({ id: data.id });
+    } else if (data.action === "publish") {
+      if (!db.prepare("SELECT 1 FROM channels WHERE id=?").get(data.channelId))
+        return res.sendStatus(404);
+      if (data.image !== undefined && !validateImageData(data.image)) return res.sendStatus(400);
+      db.exec("BEGIN");
+      try {
+        db.prepare("INSERT INTO posts VALUES(?,?,?,?,?,?,'{}',?,?,NULL)").run(
           id,
           data.channelId,
           data.title,
           data.text,
+          data.image ?? null,
           Date.now(),
           +data.important,
           +data.broadcast,
@@ -155,12 +399,126 @@ export function api(
         db.exec("ROLLBACK");
         throw e;
       }
+    } else if (data.action === "updatePost") {
+      if (!db.prepare("SELECT 1 FROM channels WHERE id=?").get(data.channelId))
+        return res.sendStatus(404);
+      if (data.image !== undefined && !validateImageData(data.image)) return res.sendStatus(400);
+      const existing = db.prepare("SELECT image FROM posts WHERE id=?").get(data.id) as
+        | { image: string | null }
+        | undefined;
+      if (!existing) return res.sendStatus(404);
+      const nextImage = data.removeImage
+        ? null
+        : data.image !== undefined
+          ? data.image
+          : existing.image;
+      db.prepare(
+        "UPDATE posts SET channelId=?,title=?,text=?,image=?,important=?,broadcast=?,editedAt=? WHERE id=?",
+      ).run(
+        data.channelId,
+        data.title,
+        data.text,
+        nextImage,
+        +data.important,
+        +data.broadcast,
+        Date.now(),
+        data.id,
+      );
+      return res.json({ id: data.id });
+    } else if (data.action === "deletePost") {
+      if (!db.prepare("SELECT 1 FROM posts WHERE id=?").get(data.id)) return res.sendStatus(404);
+      db.exec("BEGIN");
+      try {
+        db.prepare("DELETE FROM comments WHERE post=?").run(data.id);
+        db.prepare("DELETE FROM actions WHERE post=?").run(data.id);
+        db.prepare("DELETE FROM queue WHERE post=?").run(data.id);
+        db.prepare("DELETE FROM posts WHERE id=?").run(data.id);
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      return res.json({ id: data.id });
+    } else if (data.action === "adminDeleteComment") {
+      if (!db.prepare("DELETE FROM comments WHERE id=?").run(data.id).changes)
+        return res.sendStatus(404);
+      return res.json({ id: data.id });
     }
     res.json({ id });
   });
   app.post("/action", async (req, res) => {
     const data = input.parse(req.body);
     const m = res.locals.member;
+    if (data.action === "profile") {
+      if (data.avatar !== undefined && !validateImageData(data.avatar)) return res.sendStatus(400);
+      const prev = db.prepare("SELECT avatar FROM profiles WHERE member=?").get(m) as
+        | { avatar: string | null }
+        | undefined;
+      const nextAvatar = data.removeAvatar
+        ? null
+        : data.avatar !== undefined
+          ? data.avatar
+          : (prev?.avatar ?? null);
+      db.prepare(
+        `INSERT INTO profiles(member,fullName,identityNumber,unit,roleTitle,phone,bio,avatar)
+         VALUES(?,?,?,?,?,?,?,?)
+         ON CONFLICT(member) DO UPDATE SET
+           fullName=excluded.fullName,
+           identityNumber=excluded.identityNumber,
+           unit=excluded.unit,
+           roleTitle=excluded.roleTitle,
+           phone=excluded.phone,
+           bio=excluded.bio,
+           avatar=excluded.avatar`,
+      ).run(
+        m,
+        data.fullName,
+        data.identityNumber,
+        data.unit,
+        data.roleTitle,
+        data.phone,
+        data.bio,
+        nextAvatar,
+      );
+      return res.json({ ok: true });
+    }
+    if (data.action === "comment") {
+      if (
+        !db
+          .prepare(
+            "SELECT 1 FROM posts WHERE id=? AND (broadcast OR channelId IN (SELECT channel FROM following WHERE member=?))",
+          )
+          .get(data.id, m)
+      )
+        return res.sendStatus(404);
+      const cid = randomUUID();
+      db.prepare(
+        "INSERT INTO comments(id,post,member,body,time,editedAt) VALUES(?,?,?,?,?,NULL)",
+      ).run(cid, data.id, m, data.text, Date.now());
+      return res.json({ id: cid });
+    }
+    if (data.action === "updateComment") {
+      const existing = db.prepare("SELECT member FROM comments WHERE id=?").get(data.id) as
+        | { member: string }
+        | undefined;
+      if (!existing) return res.sendStatus(404);
+      if (existing.member !== m) return res.sendStatus(403);
+      db.prepare("UPDATE comments SET body=?,editedAt=? WHERE id=?").run(
+        data.text,
+        Date.now(),
+        data.id,
+      );
+      return res.json({ id: data.id });
+    }
+    if (data.action === "deleteComment") {
+      const existing = db.prepare("SELECT member FROM comments WHERE id=?").get(data.id) as
+        | { member: string }
+        | undefined;
+      if (!existing) return res.sendStatus(404);
+      if (existing.member !== m && !isAdminRequest(req)) return res.sendStatus(403);
+      db.prepare("DELETE FROM comments WHERE id=?").run(data.id);
+      return res.json({ id: data.id });
+    }
     if (data.action === "testPush") {
       if ("fid" in data.value && !nativeReady) return res.sendStatus(503);
       if (!allowTest(m)) return res.sendStatus(429);
