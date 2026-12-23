@@ -1,5 +1,6 @@
 import { Capacitor, type PluginListenerHandle, registerPlugin } from "@capacitor/core";
 import { auth } from "./auth";
+import { clearCachedFeed } from "./optimistic";
 
 type NativeStatus = {
   firebaseConfigured: boolean;
@@ -14,6 +15,7 @@ type CentralNativePlugin = {
   consumeLaunchPost(): Promise<{ post: string | null }>;
   openNotificationSettings(): Promise<void>;
   openAppSettings(): Promise<void>;
+  haptic(options?: { style?: "light" | "medium" | "success" | "selection" }): Promise<void>;
   showForegroundNotification(options: {
     post?: string;
     title: string;
@@ -295,6 +297,7 @@ export async function ensurePushAccountOwner(owner: string | null) {
   localStorage.removeItem(PUSH_FLAG_KEY);
   localStorage.removeItem(PUSH_OPTOUT_KEY);
   localStorage.removeItem(PUSH_OWNER_KEY);
+  clearCachedFeed();
   activeAddress = null;
   rotateInstallation();
 
@@ -316,6 +319,7 @@ export async function disablePushOnLogout(subscribed: boolean) {
     localStorage.removeItem(PUSH_FLAG_KEY);
     localStorage.removeItem(PUSH_OPTOUT_KEY);
     localStorage.removeItem(PUSH_OWNER_KEY);
+    clearCachedFeed();
     activeAddress = null;
 
     if (hadPush) {
@@ -728,4 +732,9 @@ export async function onAndroidBack(handler: () => void) {
 export async function exitAndroidApp() {
   if (!isAndroidNative) return;
   await CentralNative.exitApp();
+}
+
+export function triggerHaptic(style: "light" | "medium" | "success" | "selection" = "light") {
+  if (!isAndroidNative) return;
+  void CentralNative.haptic({ style }).catch(() => {});
 }

@@ -14,6 +14,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -338,6 +340,29 @@ public class CentralNativePlugin extends Plugin {
             NotificationManagerCompat.from(context).notify(tag, 0, builder.build());
         } catch (SecurityException ignored) {
             // Permission may have been revoked between check and notify.
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        String style = call.getString("style", "light");
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                View view = getActivity().getWindow() != null
+                    ? getActivity().getWindow().getDecorView()
+                    : null;
+                if (view == null) return;
+                int constant = HapticFeedbackConstants.CLOCK_TICK;
+                if ("success".equals(style) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    constant = HapticFeedbackConstants.CONFIRM;
+                } else if ("medium".equals(style)) {
+                    constant = HapticFeedbackConstants.CONTEXT_CLICK;
+                } else if ("light".equals(style)) {
+                    constant = HapticFeedbackConstants.KEYBOARD_TAP;
+                }
+                view.performHapticFeedback(constant);
+            });
         }
         call.resolve();
     }
