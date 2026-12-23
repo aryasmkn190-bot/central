@@ -66,6 +66,7 @@ import {
   saveUserProfile,
   type UserProfile,
 } from "./profile";
+import { SplashScreen } from "./SplashScreen";
 import { Logo, Modal, Name, when } from "./ui";
 import "./style.css";
 
@@ -121,6 +122,15 @@ function Root() {
   const [profile, setProfile] = useState<UserProfile>(() =>
     auth ? { ...emptyProfile } : loadDemoProfile(),
   );
+  const [bootReady, setBootReady] = useState(!isAndroidNative);
+  const [splashExiting, setSplashExiting] = useState(false);
+
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    const minTimer = window.setTimeout(() => setBootReady(true), 1150);
+    return () => window.clearTimeout(minTimer);
+  }, []);
+
   useEffect(() => {
     const initialHashPost = location.hash.startsWith("#post/")
       ? extractPostId(location.hash.slice(1))
@@ -139,20 +149,34 @@ function Root() {
     });
     return () => data.subscription.unsubscribe();
   }, []);
-  if (auth && account === null)
-    return (
-      <main className="login">
-        <div className="card loadingCard">
-          <div className="brand">
-            <img src="/central.svg" alt="" />
-            Central
-          </div>
-          <p>Memulihkan sesi Anda…</p>
-        </div>
-      </main>
-    );
-  if (auth && !account) return <SignIn />;
-  return (
+
+  const sessionPending = !!auth && account === null;
+  const shouldKeepSplash = sessionPending || !bootReady;
+  const [splashVisible, setSplashVisible] = useState(shouldKeepSplash);
+
+  useEffect(() => {
+    if (shouldKeepSplash) {
+      setSplashVisible(true);
+      setSplashExiting(false);
+      return;
+    }
+    if (!splashVisible) return;
+    if (!isAndroidNative) {
+      setSplashVisible(false);
+      setSplashExiting(false);
+      return;
+    }
+    setSplashExiting(true);
+    const hideTimer = window.setTimeout(() => {
+      setSplashVisible(false);
+      setSplashExiting(false);
+    }, 340);
+    return () => window.clearTimeout(hideTimer);
+  }, [shouldKeepSplash, splashVisible]);
+
+  const content = sessionPending ? null : auth && !account ? (
+    <SignIn />
+  ) : (
     <App
       key={account ?? "demo"}
       email={account}
@@ -160,6 +184,18 @@ function Root() {
       profile={profile}
       setProfile={setProfile}
     />
+  );
+
+  return (
+    <>
+      {content}
+      {splashVisible && (
+        <SplashScreen
+          message={sessionPending ? "Memulihkan sesi Anda…" : "Menyiapkan Central…"}
+          exiting={splashExiting}
+        />
+      )}
+    </>
   );
 }
 
@@ -751,10 +787,29 @@ function App({
               <X size={16} />
             </button>
           )}
-          {status && (
-            <button type="button" className="card empty" onClick={() => void refresh()}>
-              {status}
-            </button>
+          {status === "Memuat…" ? (
+            <div className="skeletonStack" role="status" aria-label="Memuat pengumuman">
+              {[0, 1].map((idx) => (
+                <div className="card skeletonCard" key={idx}>
+                  <div className="skeletonRow">
+                    <span className="skeletonAvatar" />
+                    <div className="skeletonCol">
+                      <span className="skeletonLine short" />
+                      <span className="skeletonLine tiny" />
+                    </div>
+                  </div>
+                  <span className="skeletonLine title" />
+                  <span className="skeletonLine" />
+                  <span className="skeletonLine medium" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            status && (
+              <button type="button" className="card empty" onClick={() => void refresh()}>
+                {status}
+              </button>
+            )
           )}
           {list.length > 0 && (
             <section className="card directory">{list.map((c) => channelRow(c, true))}</section>
