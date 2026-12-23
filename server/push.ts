@@ -43,14 +43,16 @@ async function sendPayload(
       notification,
       data: post ? { post, important: important ? "1" : "0" } : { test: "1" },
       android: {
-        priority,
+        priority: "high",
         notification: {
           sound: "default",
-          channelId: important ? "central-important" : "central",
+          channelId: important ? "central-important" : "central-alerts",
           tag,
           icon: "ic_notification",
           color: "#245ff5",
           visibility: "private",
+          priority: "high",
+          defaultVibrateTimings: true,
         },
       },
       apns: { headers: { "apns-collapse-id": tag }, payload: { aps: { sound: "default" } } },

@@ -26,12 +26,14 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.firebase.FirebaseApp;
+import com.google.firebase.installations.FirebaseInstallations;
 import java.lang.ref.WeakReference;
 
 @CapacitorPlugin(name = "CentralNative")
 public class CentralNativePlugin extends Plugin {
 
     public static final String CHANNEL_DEFAULT = "central";
+    public static final String CHANNEL_ALERTS = "central-alerts";
     public static final String CHANNEL_IMPORTANT = "central-important";
     private static final String EVENT_BACK_BUTTON = "backButton";
     private static final String EVENT_POST_OPENED = "postOpened";
@@ -90,10 +92,23 @@ public class CentralNativePlugin extends Plugin {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build();
 
+        NotificationChannel alerts = new NotificationChannel(
+            CHANNEL_ALERTS,
+            "Pengumuman Central",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        alerts.setDescription("Notifikasi pengumuman baru dan pembaruan saluran");
+        alerts.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        alerts.setSound(defaultSound, audioAttributes);
+        alerts.enableVibration(true);
+        alerts.enableLights(true);
+        alerts.setLightColor(NOTIFICATION_COLOR);
+        manager.createNotificationChannel(alerts);
+
         NotificationChannel general = new NotificationChannel(
             CHANNEL_DEFAULT,
             "Pengumuman",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         );
         general.setDescription("Pengumuman umum dan saluran yang diikuti");
         general.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
@@ -179,6 +194,27 @@ public class CentralNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getInstallationId(PluginCall call) {
+        try {
+            FirebaseInstallations.getInstance()
+                .getId()
+                .addOnCompleteListener(task -> {
+                    JSObject result = new JSObject();
+                    if (task.isSuccessful() && task.getResult() != null && !task.getResult().trim().isEmpty()) {
+                        result.put("installationId", task.getResult().trim());
+                    } else {
+                        result.put("installationId", JSObject.NULL);
+                    }
+                    call.resolve(result);
+                });
+        } catch (Exception err) {
+            JSObject result = new JSObject();
+            result.put("installationId", JSObject.NULL);
+            call.resolve(result);
+        }
+    }
+
+    @PluginMethod
     public void consumeLaunchPost(PluginCall call) {
         JSObject result = new JSObject();
         result.put("post", pendingPostId);
@@ -237,7 +273,7 @@ public class CentralNativePlugin extends Plugin {
         String body = call.getString("body", "Ada pengumuman baru.");
         boolean important = Boolean.TRUE.equals(call.getBoolean("important", false));
 
-        String channelId = important ? CHANNEL_IMPORTANT : CHANNEL_DEFAULT;
+        String channelId = important ? CHANNEL_IMPORTANT : CHANNEL_ALERTS;
         String tag = (post != null && !post.trim().isEmpty()) ? post.trim() : "central-test";
 
         Intent launchIntent = new Intent(context, MainActivity.class);
@@ -263,7 +299,8 @@ public class CentralNativePlugin extends Plugin {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(important ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent);
