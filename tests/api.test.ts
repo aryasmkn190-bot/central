@@ -3,16 +3,20 @@ import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import express from "express";
+import { expiredDestination } from "../cloud/address.mjs";
 import { api } from "../server/api.ts";
 import { hash, openDB } from "../server/database.ts";
 import { flush } from "../server/push.ts";
 import { type Feed, filteredPosts } from "../src/model.ts";
 
-async function fixture(t: TestContext) {
+async function fixture(
+  t: TestContext,
+  options: { testSender?: (db: ReturnType<typeof openDB>, dest: unknown) => Promise<unknown> } = {},
+) {
   const db = openDB(":memory:", false);
   const key = randomBytes(32).toString("hex");
   db.prepare("INSERT INTO settings VALUES('admin',?)").run(hash(key));
-  const server = express().use("/api", api(db)).listen(0, "127.0.0.1");
+  const server = express().use("/api", api(db, options)).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
     server.close();
@@ -144,4 +148,40 @@ test("FID yang dicabut di Firebase dihapus bersama antrean perangkatnya", async 
   });
   for (const table of ["devices", "queue"])
     assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 0);
+});
+
+test("expiredDestination mengenali invalid-registration-token FCM", () => {
+  assert.equal(expiredDestination({ code: "messaging/invalid-registration-token" }), true);
+  assert.equal(expiredDestination({ code: "messaging/registration-token-not-registered" }), true);
+  assert.equal(expiredDestination({ code: "messaging/installation-id-not-registered" }), true);
+  assert.equal(expiredDestination({ statusCode: 410 }), true);
+  assert.equal(expiredDestination({ statusCode: 503 }), false);
+});
+
+test("testPush memvalidasi autentikasi, alamat, pembatasan laju, dan kedaluwarsa", async (t) => {
+  let failWith: unknown = null;
+  let calls = 0;
+  const { a, b } = await fixture(t, {
+    testSender: async () => {
+      calls++;
+      if (failWith) throw failWith;
+    },
+  });
+  const webSub = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/self-test",
+    keys: { auth: "YWJj", p256dh: "ZGVm" },
+  };
+  await a(
+    "action",
+    { action: "testPush", value: { endpoint: "https://example.org", keys: webSub.keys } },
+    400,
+  );
+  await a("action", { action: "testPush", value: { fid: "a".repeat(22) } }, 503);
+  await a("action", { action: "testPush", value: webSub }, 200);
+  assert.equal(calls, 1);
+  assert.equal((await a("feed")).subscribed, true);
+  await a("action", { action: "testPush", value: webSub }, 429);
+  failWith = Object.assign(Error(), { statusCode: 410 });
+  await b("action", { action: "testPush", value: webSub }, 410);
+  assert.equal((await b("feed")).subscribed, false);
 });

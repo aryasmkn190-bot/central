@@ -20,17 +20,34 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin";
-import { initializePush, request, togglePush } from "./client";
+import {
+  consumePendingLaunchPost,
+  disablePushOnLogout,
+  ensurePushAccountOwner,
+  exitAndroidApp,
+  extractPostId,
+  getPushDiagnostics,
+  initializePush,
+  native,
+  onAndroidBack,
+  openAndroidNotificationSettings,
+  type PushDiagnostics,
+  request,
+  sendTestPush,
+  togglePush,
+} from "./client";
 import { type Channel, type Feed, filteredPosts } from "./model";
 import { PostCard } from "./PostCard";
 import { Logo, Modal, Name, when } from "./ui";
 import "./style.css";
 
+const PENDING_POST_KEY = "central.pendingPost";
 const nav = [
   ["home", "Beranda", House],
   ["explore", "Jelajahi", Compass],
@@ -45,21 +62,55 @@ const labels: Record<string, string> = {
   channel: "Saluran",
   post: "Detail postingan",
 };
+const permissionLabels: Record<PushDiagnostics["permission"], string> = {
+  granted: "Diizinkan",
+  denied: "Ditolak",
+  prompt: "Belum diminta",
+  unsupported: "Tidak didukung",
+};
 const compact = new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 });
+
+function rememberPendingPost(postId: string | null) {
+  if (postId) sessionStorage.setItem(PENDING_POST_KEY, postId);
+}
+
 function Root() {
   const [account, setAccount] = useState<string | null>(null);
+  const [accountId, setAccountId] = useState<string | null>(null);
   useEffect(() => {
+    const initialHashPost = location.hash.startsWith("#post/")
+      ? extractPostId(location.hash.slice(1))
+      : null;
+    if (initialHashPost) rememberPendingPost(initialHashPost);
+    void consumePendingLaunchPost().then((postId) => {
+      if (postId) rememberPendingPost(postId);
+    });
     if (!auth) return;
-    const { data } = auth.onAuthStateChange((_event, session) =>
-      setAccount(session?.user.email ?? ""),
-    );
+    const { data } = auth.onAuthStateChange((_event, session) => {
+      const nextOwner = session?.user.id ?? session?.user.email ?? "";
+      void ensurePushAccountOwner(nextOwner);
+      setAccountId(session?.user.id ?? null);
+      setAccount(session?.user.email ?? "");
+    });
     return () => data.subscription.unsubscribe();
   }, []);
-  if (auth && account === null) return <main className="login">Memuat akun…</main>;
+  if (auth && account === null)
+    return (
+      <main className="login">
+        <div className="card loadingCard">
+          <div className="brand">
+            <img src="/central.svg" alt="" />
+            Central
+          </div>
+          <p>Memulihkan sesi Anda…</p>
+        </div>
+      </main>
+    );
   if (auth && !account) return <SignIn />;
-  return <App key={account} email={account} />;
+  return <App key={account ?? "demo"} email={account} ownerKey={accountId ?? account} />;
 }
-function App({ email }: { email: string | null }) {
+
+function App({ email, ownerKey }: { email: string | null; ownerKey: string | null }) {
   const [feed, setFeed] = useState<Feed>({
     posts: [],
     channels: [],
@@ -67,6 +118,9 @@ function App({ email }: { email: string | null }) {
     nativeReady: false,
   });
   const [status, setStatus] = useState("Memuat…");
+  const [online, setOnline] = useState(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
   const [view, setView] = useState(location.hash.slice(1) || "home");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("Untuk Anda");
@@ -76,15 +130,34 @@ function App({ email }: { email: string | null }) {
   const [admin, setAdmin] = useState("");
   const [notice, setNotice] = useState("");
   const [pushStatus, setPushStatus] = useState("");
+  const [pushMessage, setPushMessage] = useState("");
+  const [pushDiag, setPushDiag] = useState<PushDiagnostics>({
+    permission: "prompt",
+    firebaseConfigured: true,
+    osNotificationsEnabled: false,
+    isAndroidNative: false,
+  });
+  const [promptDismissed, setPromptDismissed] = useState(false);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
-  const toast = (message: string) => {
+  const pending = useRef(0);
+  const backState = useRef({ modal: "", drawer: false, query: "", view: "home" });
+
+  const toast = useCallback((message: string) => {
     setNotice(message);
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setNotice(""), 3000);
-  };
-  const pending = useRef(0);
+  }, []);
+
+  const refreshPushDiagnostics = useCallback(async () => {
+    try {
+      setPushDiag(await getPushDiagnostics());
+    } catch {
+      // Leave previous diagnostic state intact if plugin check fails.
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     const revision = ++pending.current;
     try {
@@ -100,17 +173,80 @@ function App({ email }: { email: string | null }) {
         else void navigator.clearAppBadge?.().catch(() => {});
         setStatus("");
       }
-    } catch {
-      if (revision === pending.current) setStatus("Koneksi bermasalah. Coba lagi.");
+    } catch (error) {
+      if (revision === pending.current) {
+        setStatus(
+          navigator.onLine
+            ? (error as Error).message || "Koneksi bermasalah. Coba lagi."
+            : "Anda sedang offline. Periksa koneksi internet Anda.",
+        );
+      }
     }
   }, []);
+
+  const go = useCallback((dest: string) => {
+    setQuery("");
+    setFilter("");
+    setDrawer(false);
+    setModal("");
+    location.hash = dest;
+    window.scrollTo(0, 0);
+  }, []);
+
   useEffect(() => {
+    backState.current = { modal, drawer, query, view };
+  }, [modal, drawer, query, view]);
+
+  useEffect(() => {
+    const deferredPost = sessionStorage.getItem(PENDING_POST_KEY);
+    if (deferredPost) {
+      sessionStorage.removeItem(PENDING_POST_KEY);
+      if (location.hash !== `#post/${deferredPost}`) location.hash = `post/${deferredPost}`;
+      setView(`post/${deferredPost}`);
+    }
     void refresh();
-    const listeners = initializePush(refresh).catch(() => {
+    void refreshPushDiagnostics();
+    const listeners = initializePush({
+      refresh: () => void refresh(),
+      onOpenPost: (postId) => go(`post/${postId}`),
+      onForegroundNotice: (title) => toast(title),
+    }).catch(() => {
       setPushStatus("Push belum tersedia.");
     });
+    const backCleanup = onAndroidBack(() => {
+      const openDialog = document.querySelector("dialog[open]");
+      if (openDialog) {
+        openDialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+        setModal("");
+        return;
+      }
+      const state = backState.current;
+      if (state.drawer) {
+        setDrawer(false);
+        return;
+      }
+      if (state.query) {
+        setQuery("");
+        return;
+      }
+      if (state.view !== "home") {
+        go("home");
+        return;
+      }
+      void exitAndroidApp();
+    });
     function refreshVisible() {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) {
+        void refresh();
+        void refreshPushDiagnostics();
+      }
+    }
+    function handleOnline() {
+      setOnline(true);
+      void refresh();
+    }
+    function handleOffline() {
+      setOnline(false);
     }
     const interval = setInterval(refreshVisible, 15000);
     document.addEventListener("visibilitychange", refreshVisible);
@@ -136,11 +272,14 @@ function App({ email }: { email: string | null }) {
         setDrawer(false);
       }
     }
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", refreshVisible);
     window.addEventListener("hashchange", navigate);
     window.addEventListener("keydown", key);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     return () => {
       void listeners.then((cleanup) => cleanup?.());
+      void backCleanup.then((cleanup) => cleanup());
       clearInterval(interval);
       pending.current++;
       document.removeEventListener("visibilitychange", refreshVisible);
@@ -148,22 +287,19 @@ function App({ email }: { email: string | null }) {
       void navigator.clearAppBadge?.().catch(() => {});
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("keydown", key);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", refreshVisible);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
     };
-  }, [refresh]);
-  const go = (dest: string) => {
-    setQuery("");
-    setFilter("");
-    setDrawer(false);
-    setModal("");
-    location.hash = dest;
-    window.scrollTo(0, 0);
-  };
+  }, [go, refresh, refreshPushDiagnostics, toast]);
+
   const close = () => setModal("");
   const open = (id: string) => {
     setDrawer(false);
     setModal(id);
     setPushStatus("");
+    setPushMessage("");
+    if (id === "settings") void refreshPushDiagnostics();
   };
   async function act(action: string, id: string, value?: unknown, message?: string) {
     try {
@@ -197,6 +333,16 @@ function App({ email }: { email: string | null }) {
     tab === "Mengikuti",
     query,
   ).filter((p) => !home || !channelFilter || p.channelId === channelFilter);
+  const showNativePushPrompt =
+    native &&
+    home &&
+    !status &&
+    !promptDismissed &&
+    !feed.subscribed &&
+    feed.nativeReady &&
+    pushDiag.firebaseConfigured &&
+    pushDiag.permission !== "denied";
+
   function channelRow(c: Channel, detail = false) {
     return (
       <div className="channel" key={c.id}>
@@ -391,6 +537,33 @@ function App({ email }: { email: string | null }) {
               )}
             </div>
           )}
+          {!online && (
+            <div role="status" className="card statusBanner">
+              <WifiOff size={18} />
+              <span>Anda sedang offline. Menampilkan data terakhir yang tersimpan.</span>
+            </div>
+          )}
+          {showNativePushPrompt && (
+            <div className="card pushBanner">
+              <Bell size={20} />
+              <div>
+                <strong>Aktifkan notifikasi pengumuman</strong>
+                <small>Terima pembaruan penting secara langsung di perangkat ini.</small>
+              </div>
+              <div className="pushBannerActions">
+                <button type="button" className="blue" onClick={() => open("settings")}>
+                  Atur
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup ajakan notifikasi"
+                  onClick={() => setPromptDismissed(true)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+          )}
           {channelFilter && home && (
             <button type="button" className="blue" onClick={() => setFilter("")}>
               {channels.find((c) => c.id === channelFilter)?.name}
@@ -398,7 +571,7 @@ function App({ email }: { email: string | null }) {
             </button>
           )}
           {status && (
-            <button type="button" className="card empty" onClick={refresh}>
+            <button type="button" className="card empty" onClick={() => void refresh()}>
               {status}
             </button>
           )}
@@ -512,18 +685,42 @@ function App({ email }: { email: string | null }) {
             Dapatkan pengumuman untuk seluruh anggota dan saluran yang Anda ikuti, meskipun Central
             sedang ditutup.
           </p>
+          <div className="diagList">
+            <div className="diagRow">
+              <span>Izin notifikasi</span>
+              <strong>{permissionLabels[pushDiag.permission]}</strong>
+            </div>
+            <div className="diagRow">
+              <span>Registrasi perangkat</span>
+              <strong>{feed.subscribed ? "Aktif pada akun ini" : "Tidak aktif"}</strong>
+            </div>
+            {pushDiag.isAndroidNative && !pushDiag.firebaseConfigured && (
+              <small>Konfigurasi Firebase Android belum disertakan pada build aplikasi ini.</small>
+            )}
+            {native && pushDiag.firebaseConfigured && !feed.nativeReady && (
+              <small>Layanan pengiriman Firebase belum diaktifkan di server.</small>
+            )}
+          </div>
           <button
             type="button"
             disabled={busy}
             className="primary"
             onClick={async () => {
               setBusy(true);
+              setPushStatus("");
+              setPushMessage("");
               try {
-                await togglePush(!feed.subscribed, feed.nativeReady);
-                setPushStatus("");
+                await togglePush(!feed.subscribed, feed.nativeReady, ownerKey);
                 await refresh();
+                await refreshPushDiagnostics();
+                setPushMessage(
+                  feed.subscribed
+                    ? "Notifikasi dinonaktifkan untuk akun ini."
+                    : "Permintaan aktivasi notifikasi diproses.",
+                );
               } catch (e) {
                 setPushStatus((e as Error).message);
+                await refreshPushDiagnostics();
               } finally {
                 setBusy(false);
               }
@@ -531,6 +728,42 @@ function App({ email }: { email: string | null }) {
           >
             {feed.subscribed ? "Nonaktifkan notifikasi" : "Aktifkan notifikasi"}
           </button>
+          {feed.subscribed && (!native || feed.nativeReady) && (
+            <button
+              type="button"
+              disabled={busy}
+              className="secondary"
+              onClick={async () => {
+                setBusy(true);
+                setPushStatus("");
+                setPushMessage("");
+                try {
+                  await sendTestPush(feed.nativeReady);
+                  setPushMessage("Notifikasi uji dikirim ke perangkat ini.");
+                } catch (e) {
+                  setPushStatus((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Uji notifikasi perangkat ini
+            </button>
+          )}
+          {pushDiag.isAndroidNative && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => void openAndroidNotificationSettings()}
+            >
+              Pengaturan notifikasi Android
+            </button>
+          )}
+          {pushMessage && (
+            <p role="status" className="okText">
+              {pushMessage}
+            </p>
+          )}
           {pushStatus && <p role="alert">{pushStatus}</p>}
           {(!auth || admin) && (
             <button className="blue" type="button" onClick={() => open("admin")}>
@@ -544,7 +777,7 @@ function App({ email }: { email: string | null }) {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  if (feed.subscribed) await togglePush(false, feed.nativeReady);
+                  await disablePushOnLogout(feed.subscribed);
                   const result = await auth?.signOut({ scope: "local" });
                   if (result?.error) throw result.error;
                 } catch {

@@ -12,10 +12,12 @@ type Props = {
   done: (message: string) => void;
 };
 export function Admin({ channels, close, admin, setAdmin, done }: Props) {
-  const [create, setCreate] = useState(!channels.length);
+  const [createMode, setCreate] = useState(false);
+  const create = createMode || !channels.length;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [selected, setSelected] = useState(channels[0]?.id);
+  const [selected, setSelected] = useState(channels[0]?.id ?? "");
+  const activeChannel = selected || channels[0]?.id || "";
   async function imageData(file: FormDataEntryValue | null) {
     if (!(file instanceof File) || !file.size) return undefined;
     if (file.size > 2097152) throw Error("Ukuran gambar maksimal 2 MB.");
@@ -51,7 +53,7 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
           {
             action: "publish",
             title: values.get("title"),
-            channelId: selected,
+            channelId: activeChannel,
             text: values.get("text"),
             image: await imageData(values.get("image")),
             broadcast: values.get("audience") === "all",
@@ -98,7 +100,7 @@ export function Admin({ channels, close, admin, setAdmin, done }: Props) {
           <>
             <label>
               Saluran
-              <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+              <select value={activeChannel} onChange={(e) => setSelected(e.target.value)}>
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

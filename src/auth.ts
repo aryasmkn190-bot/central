@@ -6,3 +6,12 @@ if (Boolean(url) !== Boolean(key)) throw Error("Lengkapi konfigurasi Supabase");
 export const auth = url
   ? createClient(url, key, { auth: { detectSessionInUrl: false } }).auth
   : null;
+
+if (auth && typeof document !== "undefined") {
+  const syncAutoRefresh = () => {
+    if (document.hidden) auth.stopAutoRefresh();
+    else auth.startAutoRefresh();
+  };
+  syncAutoRefresh();
+  document.addEventListener("visibilitychange", syncAutoRefresh);
+}

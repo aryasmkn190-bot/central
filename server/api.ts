@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import express from "express";
 import { z } from "zod";
+import { expiredDestination } from "../cloud/address.mjs";
 import { reactions } from "../src/model.ts";
 import { hash } from "./database.ts";
-import { address, nativeReady, vapid } from "./push.ts";
+import { address, nativeReady, sendTest, vapid } from "./push.ts";
 
 const label = z.string().trim().min(1).max(80);
 const adminInput = z.discriminatedUnion("action", [
@@ -26,8 +27,23 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("read"), id: label }),
   z.object({ action: z.literal("react"), id: label, value: z.enum(reactions).nullable() }),
   z.object({ action: z.literal("device"), value: address.nullable() }),
+  z.object({ action: z.literal("testPush"), value: address }),
 ]);
-export function api(db: DatabaseSync) {
+const testCooldown = new Map<string, number>();
+const TEST_COOLDOWN_MS = 15000;
+function allowTest(member: string) {
+  const now = Date.now();
+  for (const [k, expiresAt] of testCooldown) {
+    if (expiresAt <= now) testCooldown.delete(k);
+  }
+  if ((testCooldown.get(member) ?? 0) > now) return false;
+  return true;
+}
+export function api(
+  db: DatabaseSync,
+  options: { testSender?: (db: DatabaseSync, dest: unknown) => Promise<unknown> } = {},
+) {
+  const deliverTest = options.testSender ?? sendTest;
   const app = express.Router();
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -35,7 +51,7 @@ export function api(db: DatabaseSync) {
     if (origin && ["capacitor://localhost", "https://localhost"].includes(origin)) {
       res.set({
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Admin",
+        "Access-Control-Allow-Headers": "Content-Type,Authorization,X-Admin,X-Installation",
       });
       if (req.method === "OPTIONS") return res.sendStatus(204);
     }
@@ -142,9 +158,31 @@ export function api(db: DatabaseSync) {
     }
     res.json({ id });
   });
-  app.post("/action", (req, res) => {
+  app.post("/action", async (req, res) => {
     const data = input.parse(req.body);
     const m = res.locals.member;
+    if (data.action === "testPush") {
+      if ("fid" in data.value && !nativeReady) return res.sendStatus(503);
+      if (!allowTest(m)) return res.sendStatus(429);
+      const serialized = JSON.stringify(data.value);
+      db.prepare("DELETE FROM devices WHERE address=? AND member<>?").run(serialized, m);
+      db.prepare(
+        "INSERT INTO devices VALUES(?,?) ON CONFLICT(member) DO UPDATE SET address=excluded.address",
+      ).run(m, serialized);
+      testCooldown.set(m, Date.now() + TEST_COOLDOWN_MS);
+      try {
+        await deliverTest(db, data.value);
+      } catch (error) {
+        const e = error as { statusCode?: number; code?: string };
+        if (expiredDestination(e)) {
+          db.prepare("DELETE FROM devices WHERE member=? AND address=?").run(m, serialized);
+          return res.sendStatus(410);
+        }
+        console.warn("Uji push gagal", e.statusCode ?? e.code ?? "provider");
+        return res.sendStatus(502);
+      }
+      return res.json({ ok: true });
+    }
     if (data.action === "device") {
       if (data.value && "fid" in data.value && !nativeReady) return res.sendStatus(503);
       if (data.value)
