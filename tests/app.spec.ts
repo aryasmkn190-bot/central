@@ -80,3 +80,22 @@ test("service worker menampilkan push simulasi dengan ID pengumuman", async ({
     )
     .toEqual([["Uji pengumuman", "uji"]]);
 });
+
+for (const width of [360, 375, 390, 430, 768, 1366, 1440]) {
+  test(`beranda dan dialog berbagi pada ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/");
+    const share = page.locator("article").first().getByLabel("Bagikan");
+    await share.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeInViewport({ ratio: 0.99 });
+    await expect(dialog.getByLabel("Tautan postingan")).toHaveValue(/#post\//);
+    await dialog.getByLabel("Tutup").click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await page.getByLabel("Profil dan pengaturan").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+}

@@ -109,7 +109,11 @@ function App({ email }: { email: string | null }) {
     const listeners = initializePush(refresh).catch(() => {
       setPushStatus("Push belum tersedia.");
     });
-    const interval = setInterval(refresh, 15000);
+    function refreshVisible() {
+      if (!document.hidden) void refresh();
+    }
+    const interval = setInterval(refreshVisible, 15000);
+    document.addEventListener("visibilitychange", refreshVisible);
     function navigate() {
       setView(location.hash.slice(1) || "home");
       setQuery("");
@@ -138,6 +142,10 @@ function App({ email }: { email: string | null }) {
     return () => {
       void listeners.then((cleanup) => cleanup?.());
       clearInterval(interval);
+      pending.current++;
+      document.removeEventListener("visibilitychange", refreshVisible);
+      document.title = "Central — Pusat Informasi";
+      void navigator.clearAppBadge?.().catch(() => {});
       window.removeEventListener("hashchange", navigate);
       window.removeEventListener("keydown", key);
       window.removeEventListener("focus", refresh);

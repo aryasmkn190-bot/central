@@ -19,3 +19,7 @@ GoogleService-Info.plist
 *.db-wal
 *.pem
 .vercel/
+*.key
+*.crt
+*.pfx
+*firebase-adminsdk*.json

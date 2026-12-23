@@ -6,3 +6,15 @@ android/
 ios/
 test-results/
 playwright-report/
+*.p8
+*.p12
+*.keystore
+*.jks
+*.key
+*.log
+*.crt
+*.pfx
+.data/
+google-services.json
+GoogleService-Info.plist
+*firebase-adminsdk*.json

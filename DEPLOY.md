@@ -83,5 +83,17 @@ Saat admin menerbitkan, server mencoba mengirim satu kelompok berisi hingga 40 p
 ## Catatan operasional
 
 - Proyek ini menggunakan Supabase Auth, Data API, Storage privat, Cron, Vercel Functions dan Firebase Admin. Tinjau kuota pengiriman email, fungsi, penyimpanan, dan biaya saat pengguna bertambah. Aktifkan proteksi penyalahgunaan dan cadangan database sebelum membuka pendaftaran luas.
-- Riwayat dimuat seluruhnya setiap 15 detik saat halaman aktif. Sebelum peluncuran besar, tambahkan paginasi dan ukur kuota. URL gambar bertanda tangan berlaku satu jam. Jangan bagikan tautan gambar privat.
+- Riwayat dimuat seluruhnya setiap 15 detik saat tab terlihat. Sebelum peluncuran besar, tambahkan paginasi dan ukur kuota. URL gambar bertanda tangan berlaku satu jam. Jangan bagikan tautan gambar privat.
 - Bila login berhasil tetapi beranda gagal, periksa RPC, proyek dan pasangan kunci Supabase, lalu log fungsi Vercel. Bila email hanya berisi tautan, periksa dua templat di langkah 1.
+
+## Pemeriksaan sebelum preview
+
+- Gunakan commit yang sudah ditinjau di `feat/vercel-supabase-firebase`. Jika proyek Vercel belum dihubungkan ke Git, variabel Preview berlaku untuk **semua** preview di proyek itu. Batasi akses deploy dan jangan jalankan kode dari kontributor luar dengan secret. Jangan aktifkan integrasi otomatis sebelum membatasi variabel ke cabang tepercaya. Jangan gunakan proyek berisi data produksi untuk uji.
+- Workflow `.github/workflows/ci.yml` hanya menjalankan pemeriksaan. Node mengikuti `.nvmrc`. CI memasang Chromium sebelum `npm test` karena tes OTP simulasi juga memerlukannya. Artefak kegagalan hanya berisi status tahap. Jangan menambahkan secret ke CI.
+- Di Supabase, nonaktifkan login anonim. Verifikasi **Authentication → Rate Limits** untuk pengiriman dan verifikasi token. Pastikan masa berlaku, templat dan jeda kirim diterapkan di server. Uji OTP nyata secara terkendali. Jangan menaruh kode OTP atau kunci di laporan.
+- Periksa `GET /api/health` dengan sesi yang lolos proteksi preview. Harapkan HTTP 200 dan `ok: true`. `GET /api/feed` tanpa sesi aplikasi serta `POST /api/dispatch` tanpa bearer harus menghasilkan 401 dari aplikasi. Jangan menguji dispatch dengan token sah saat ada antrean perangkat nyata. Hindari menyimpan log header otorisasi.
+- Konfirmasi akses skema privat dengan permintaan REST memakai publishable key, header `Accept-Profile: central` dan kueri tanpa baris. Kode PostgREST `PGRST106` berarti skema tidak tersedia. HTTP 401 dari gateway saja belum membuktikan status skema.
+- Di perangkat Android, aktifkan ulang aplikasi untuk membuat kanal Pengumuman dan Pengumuman penting saat mendaftarkan notifikasi. Periksa izin keduanya. Web memakai VAPID terpisah per lingkungan. Pengguna yang pindah origin perlu berlangganan kembali.
+- Untuk autentikasi Firebase tanpa kunci jangka panjang, evaluasi OIDC Vercel dan Google Workload Identity Federation. Batasi identitas ke tim, proyek dan lingkungan yang tepat. Kode saat ini masih memakai kredensial JSON server. Jangan pasang file privat di checkout.
+- Jangan jalankan Cron untuk preview. Sebelum mengaktifkan di lingkungan tujuan, cek daftar pekerjaan di **Integrations → Cron** untuk nama `central-delivery`. Skrip penjadwalan tidak memvalidasi tujuan atau token.
+- Untuk melihat dampak kuota, satu tab aktif selama satu jam memicu sekitar 240 polling ditambah pemuatan awal dan interaksi. Tab tersembunyi melewati polling. Ukur transfer feed dan biaya penandatanganan gambar sebelum memperluas penggunaan.

@@ -118,6 +118,10 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
       res.end(JSON.stringify(bucket));
       return;
     }
+    if (route === "/rest/v1/rpc/central_claim") {
+      res.end(JSON.stringify((await pg.query("select * from public.central_claim()")).rows));
+      return;
+    }
     const prefix = "/storage/v1/object/central-images/";
     if (route?.startsWith(prefix)) {
       const path = route.slice(prefix.length);
@@ -203,6 +207,27 @@ test("migrasi dan fungsi Central dengan mesin PostgreSQL dan layanan Supabase si
     bucket.allowed_mime_types.push("image/svg+xml");
     assert.equal((await health()).status, 503);
     bucket.allowed_mime_types.pop();
+  });
+  await t.test(
+    "dispatch menerima token cron hanya di POST dan menolak akses tanpa token",
+    async () => {
+      const endpoint = `${root}/api/dispatch`;
+      assert.equal((await fetch(endpoint)).status, 405);
+      assert.equal((await fetch(endpoint, { method: "POST" })).status, 401);
+      assert.deepEqual(await call(process.env.CRON_SECRET ?? "", "dispatch", {}), { processed: 0 });
+    },
+  );
+  await t.test("CORS native, cache privat dan origin lain", async () => {
+    for (const origin of ["capacitor://localhost", "https://localhost"]) {
+      const r = await fetch(`${root}/api/action`, { method: "OPTIONS", headers: { origin } });
+      assert.equal(r.status, 204);
+      assert.equal(r.headers.get("access-control-allow-origin"), origin);
+      assert.equal(r.headers.get("vary"), "Origin");
+    }
+    const r = await fetch(`${root}/api/feed`, { headers: { origin: "https://example.org" } });
+    assert.equal(r.status, 401);
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+    assert.equal(r.headers.get("cache-control"), "private, no-store");
   });
   const create = { action: "channel", name: "Relawan", description: "Koordinasi" };
   await t.test("token, peran admin, dan jalur cron diperiksa di server", async () => {

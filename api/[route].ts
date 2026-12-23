@@ -74,7 +74,14 @@ async function send(job: Job) {
       ...to,
       notification,
       data: { post: job.post },
-      android: { priority, notification: { sound: "default", tag: job.post } },
+      android: {
+        priority,
+        notification: {
+          sound: "default",
+          channelId: job.important ? "central-important" : "central",
+          tag: job.post,
+        },
+      },
       apns: { headers: { "apns-collapse-id": job.post }, payload: { aps: { sound: "default" } } },
     });
   } else {
@@ -149,6 +156,7 @@ async function upload(db: SupabaseClient, image: string) {
 type Req = IncomingMessage & { body?: unknown };
 export default async function central(req: Req, res: ServerResponse) {
   res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Vary", "Origin");
   const origin = req.headers.origin;
   if (origin && ["https://localhost", "capacitor://localhost"].includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);

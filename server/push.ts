@@ -34,7 +34,14 @@ async function deliver(db: DatabaseSync, row: Delivery) {
       ...to,
       notification,
       data: { post: row.post },
-      android: { priority, notification: { sound: "default", tag: row.post } },
+      android: {
+        priority,
+        notification: {
+          sound: "default",
+          channelId: row.important ? "central-important" : "central",
+          tag: row.post,
+        },
+      },
       apns: { headers: { "apns-collapse-id": row.post }, payload: { aps: { sound: "default" } } },
     });
   }

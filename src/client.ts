@@ -46,6 +46,17 @@ export function shareUrl(id: string) {
 }
 const device = (value: unknown) => request("action", { action: "device", value });
 const messaging = async () => (await import("@capacitor-firebase/messaging")).FirebaseMessaging;
+async function registerNative(plugin: Awaited<ReturnType<typeof messaging>>) {
+  if (Capacitor.getPlatform() === "android") {
+    await plugin.createChannel({ id: "central", name: "Pengumuman", importance: 3 });
+    await plugin.createChannel({
+      id: "central-important",
+      name: "Pengumuman penting",
+      importance: 4,
+    });
+  }
+  await plugin.register();
+}
 export async function initializePush(refresh: () => void) {
   if (!native) return;
   const plugin = await messaging();
@@ -63,7 +74,7 @@ export async function initializePush(refresh: () => void) {
   const received = await plugin.addListener("notificationReceived", () => refresh());
   const cleanup = () => Promise.all([registration.remove(), action.remove(), received.remove()]);
   try {
-    if (localStorage.getItem("push")) await plugin.register();
+    if (localStorage.getItem("push")) await registerNative(plugin);
     return cleanup;
   } catch (error) {
     await cleanup();
@@ -83,7 +94,12 @@ export async function togglePush(enable: boolean, ready: boolean) {
     if ((await plugin.requestPermissions()).receive !== "granted")
       throw Error("Izinkan notifikasi di pengaturan perangkat.");
     localStorage.setItem("push", "1");
-    await plugin.register();
+    try {
+      await registerNative(plugin);
+    } catch (error) {
+      localStorage.removeItem("push");
+      throw error;
+    }
     return;
   }
   if (!enable) {
