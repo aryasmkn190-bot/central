@@ -13,7 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { request, shareUrl } from "./client";
+import { shareUrl, triggerHaptic } from "./client";
 import { type Channel, type Comment, type Post, type Reaction, reactions } from "./model";
 import { profileInitials } from "./profile";
 import { Logo, Modal, Name, when } from "./ui";
@@ -22,10 +22,12 @@ type Props = {
   post: Post;
   channel: Channel;
   admin: boolean;
-  adminKey?: string;
   isDetail?: boolean;
   act: (action: string, id: string, value?: unknown, message?: string) => void;
-  refresh: () => Promise<void> | void;
+  onAddComment: (postId: string, text: string) => Promise<void>;
+  onEditComment: (postId: string, comment: Comment, text: string) => Promise<void>;
+  onDeleteComment: (postId: string, comment: Comment) => Promise<void>;
+  onDeletePost: (post: Post) => Promise<void>;
   onEditPost?: (post: Post) => void;
   go: (view: string) => void;
   toast: (text: string) => void;
@@ -44,22 +46,24 @@ export function PostCard({
   post: p,
   channel: c,
   act,
-  refresh,
+  onAddComment,
+  onEditComment,
+  onDeleteComment,
+  onDeletePost,
   onEditPost,
   go,
   toast,
   admin,
-  adminKey,
   isDetail = false,
 }: Props) {
   const [dialog, setDialog] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(isDetail);
   const [commentText, setCommentText] = useState("");
-  const [commentBusy, setCommentBusy] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [editingText, setEditingText] = useState("");
   const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState("");
-  const [deletingPost, setDeletingPost] = useState(false);
+  const [poppedReaction, setPoppedReaction] = useState<Reaction | null>(null);
+  const [savePop, setSavePop] = useState(false);
 
   const close = () => setDialog("");
   const comments = p.comments ?? [];
@@ -67,11 +71,19 @@ export function PostCard({
   const showComments = isDetail || commentsOpen;
 
   const react = (r: Reaction) => {
-    act("react", p.id, p.reaction === r ? null : r);
+    const next = p.reaction === r ? null : r;
+    if (next) {
+      setPoppedReaction(next);
+      window.setTimeout(() => setPoppedReaction((curr) => (curr === next ? null : curr)), 320);
+    }
+    act("react", p.id, next);
     close();
   };
-  const save = () =>
+  const save = () => {
+    setSavePop(true);
+    window.setTimeout(() => setSavePop(false), 300);
     act("save", p.id, !p.saved, p.saved ? "Dihapus dari tersimpan" : "Postingan disimpan");
+  };
   const read = () => {
     act("read", p.id, undefined, "Ditandai sudah dibaca");
     close();
@@ -83,68 +95,32 @@ export function PostCard({
     event.preventDefault();
     const trimmed = commentText.trim();
     if (!trimmed) return;
-    setCommentBusy(true);
+    setCommentText("");
+    setCommentsOpen(true);
     try {
-      await request("action", { action: "comment", id: p.id, text: trimmed });
-      setCommentText("");
-      setCommentsOpen(true);
-      await refresh();
-      toast("Komentar ditambahkan");
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setCommentBusy(false);
+      await onAddComment(p.id, trimmed);
+    } catch {
+      setCommentText((curr) => curr || trimmed);
     }
   }
 
   async function submitEditComment(comment: Comment) {
     const trimmed = editingText.trim();
     if (!trimmed) return;
-    setCommentBusy(true);
-    try {
-      await request("action", { action: "updateComment", id: comment.id, text: trimmed });
-      setEditingId("");
-      setEditingText("");
-      await refresh();
-      toast("Komentar diperbarui");
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setCommentBusy(false);
-    }
+    setEditingId("");
+    setEditingText("");
+    await onEditComment(p.id, comment, trimmed);
   }
 
   async function removeComment(comment: Comment) {
-    setCommentBusy(true);
-    try {
-      if (comment.mine) {
-        await request("action", { action: "deleteComment", id: comment.id });
-      } else {
-        await request("admin", { action: "adminDeleteComment", id: comment.id }, adminKey);
-      }
-      setConfirmDeleteCommentId("");
-      await refresh();
-      toast("Komentar dihapus");
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setCommentBusy(false);
-    }
+    setConfirmDeleteCommentId("");
+    await onDeleteComment(p.id, comment);
   }
 
   async function removePost() {
-    setDeletingPost(true);
-    try {
-      await request("admin", { action: "deletePost", id: p.id }, adminKey);
-      close();
-      await refresh();
-      toast("Pengumuman dihapus");
-      if (isDetail) go("home");
-    } catch (e) {
-      toast((e as Error).message);
-    } finally {
-      setDeletingPost(false);
-    }
+    close();
+    if (isDetail) go("home");
+    await onDeletePost(p);
   }
 
   return (
@@ -201,7 +177,7 @@ export function PostCard({
               key={r}
               type="button"
               aria-pressed={r === p.reaction}
-              className="reaction"
+              className={`reaction${poppedReaction === r ? " popped" : ""}`}
               onClick={() => react(r)}
             >
               <span>{r}</span>
@@ -221,7 +197,10 @@ export function PostCard({
           className={`reaction commentBtn${showComments ? " open" : ""}`}
           aria-label="Komentar"
           aria-expanded={showComments}
-          onClick={() => setCommentsOpen((prev) => !prev)}
+          onClick={() => {
+            triggerHaptic("selection");
+            setCommentsOpen((prev) => !prev);
+          }}
         >
           <MessageCircle size={17} />
           {commentCount > 0 && <span>{commentCount}</span>}
@@ -229,6 +208,7 @@ export function PostCard({
         <div className="spacer" />
         <button
           type="button"
+          className={savePop ? "popped" : undefined}
           aria-label={p.saved ? "Batal simpan" : "Simpan"}
           aria-pressed={p.saved}
           onClick={save}
@@ -259,15 +239,15 @@ export function PostCard({
                 const isEditing = editingId === cm.id;
                 const isConfirming = confirmDeleteCommentId === cm.id;
                 return (
-                  <div className="commentItem" key={cm.id}>
+                  <div className={`commentItem${cm.pending ? " commentPending" : ""}`} key={cm.id}>
                     <CommentAvatar name={cm.authorName} avatar={cm.authorAvatar} />
                     <div className="commentBody">
                       <div className="commentMeta">
                         <span className="commentAuthor">{cm.authorName}</span>
                         {cm.isAdmin && <span className="roleTag">Admin</span>}
                         <span className="commentTime">
-                          {when(cm.time)}
-                          {cm.edited ? " · diedit" : ""}
+                          {cm.pending ? "Mengirim…" : when(cm.time)}
+                          {!cm.pending && cm.edited ? " · diedit" : ""}
                         </span>
                       </div>
                       {cm.authorSubtitle && <span className="commentSub">{cm.authorSubtitle}</span>}
@@ -284,7 +264,7 @@ export function PostCard({
                             <button
                               type="button"
                               className="miniPrimary"
-                              disabled={commentBusy || !editingText.trim()}
+                              disabled={!editingText.trim()}
                               onClick={() => void submitEditComment(cm)}
                             >
                               Simpan
@@ -292,7 +272,6 @@ export function PostCard({
                             <button
                               type="button"
                               className="miniGhost"
-                              disabled={commentBusy}
                               onClick={() => {
                                 setEditingId("");
                                 setEditingText("");
@@ -305,7 +284,7 @@ export function PostCard({
                       ) : (
                         <p className="commentText">{cm.text}</p>
                       )}
-                      {!isEditing && (cm.mine || admin) && (
+                      {!isEditing && !cm.pending && (cm.mine || admin) && (
                         <div className="commentActions">
                           {cm.mine && (
                             <button
@@ -326,7 +305,6 @@ export function PostCard({
                               <button
                                 type="button"
                                 className="miniDanger"
-                                disabled={commentBusy}
                                 onClick={() => void removeComment(cm)}
                               >
                                 Ya, hapus
@@ -334,7 +312,6 @@ export function PostCard({
                               <button
                                 type="button"
                                 className="miniGhost"
-                                disabled={commentBusy}
                                 onClick={() => setConfirmDeleteCommentId("")}
                               >
                                 Batal
@@ -371,7 +348,7 @@ export function PostCard({
               type="submit"
               className="commentSubmit"
               aria-label="Kirim komentar"
-              disabled={commentBusy || !commentText.trim()}
+              disabled={!commentText.trim()}
             >
               <Send size={16} />
             </button>
@@ -454,15 +431,10 @@ export function PostCard({
             Pengumuman <strong>{p.title || "ini"}</strong> beserta seluruh reaksi dan komentarnya
             akan dihapus secara permanen.
           </p>
-          <button
-            type="button"
-            className="dangerBtn"
-            disabled={deletingPost}
-            onClick={() => void removePost()}
-          >
-            {deletingPost ? "Menghapus…" : "Ya, hapus pengumuman"}
+          <button type="button" className="dangerBtn" onClick={() => void removePost()}>
+            Ya, hapus pengumuman
           </button>
-          <button type="button" className="secondary" disabled={deletingPost} onClick={close}>
+          <button type="button" className="secondary" onClick={close}>
             Batal
           </button>
         </Modal>

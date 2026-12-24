@@ -24,6 +24,7 @@ export type Comment = {
   time: number;
   edited: boolean;
   editedAt?: number | null;
+  pending?: boolean;
 };
 
 export type Channel = {

@@ -234,20 +234,52 @@ function isStoragePath(value: string | null | undefined): value is string {
     !value.startsWith("/")
   );
 }
+const SIGNED_URL_TTL_MS = 45 * 60 * 1000;
+const SIGNED_URL_CACHE_MAX = 500;
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+function signedCacheKey(path: string) {
+  return `${env.VITE_SUPABASE_URL ?? ""}|${path}`;
+}
+
 async function signPaths(db: SupabaseClient, rawPaths: Array<string | null | undefined>) {
   const unique = [...new Set(rawPaths.filter(isStoragePath))];
   const map = new Map<string, string>();
   if (!unique.length) return map;
-  const { data, error } = await db.storage.from("central-images").createSignedUrls(unique, 3600);
+  const now = Date.now();
+  const missing: string[] = [];
+  for (const path of unique) {
+    const cached = signedUrlCache.get(signedCacheKey(path));
+    if (cached && cached.expiresAt > now) {
+      map.set(path, cached.url);
+    } else {
+      missing.push(path);
+    }
+  }
+  if (!missing.length) return map;
+  const { data, error } = await db.storage.from("central-images").createSignedUrls(missing, 3600);
   if (error) throw new Failure(502);
+  if (signedUrlCache.size > SIGNED_URL_CACHE_MAX) {
+    for (const [k, v] of signedUrlCache) {
+      if (v.expiresAt <= now) signedUrlCache.delete(k);
+    }
+    if (signedUrlCache.size > SIGNED_URL_CACHE_MAX) signedUrlCache.clear();
+  }
   for (const row of data) {
-    if (row.path && row.signedUrl) map.set(row.path, row.signedUrl);
+    if (row.path && row.signedUrl) {
+      map.set(row.path, row.signedUrl);
+      signedUrlCache.set(signedCacheKey(row.path), {
+        url: row.signedUrl,
+        expiresAt: now + SIGNED_URL_TTL_MS,
+      });
+    }
   }
   return map;
 }
 async function removeStoragePaths(db: SupabaseClient, paths: string[]) {
   const valid = [...new Set(paths.filter(isStoragePath))];
   if (!valid.length) return;
+  for (const path of valid) signedUrlCache.delete(signedCacheKey(path));
   await db.storage
     .from("central-images")
     .remove(valid)

@@ -16,6 +16,7 @@ import {
   Megaphone,
   Menu,
   Radio,
+  RefreshCw,
   Search,
   Settings,
   ShieldCheck,
@@ -55,8 +56,30 @@ import {
   request,
   sendTestPush,
   togglePush,
+  triggerHaptic,
 } from "./client";
-import { type Channel, type Feed, filteredPosts, type Post } from "./model";
+import {
+  type Channel,
+  type Comment,
+  type Feed,
+  filteredPosts,
+  type Post,
+  type Reaction,
+} from "./model";
+import {
+  applyOptimisticAddComment,
+  applyOptimisticDeletePost,
+  applyOptimisticEditComment,
+  applyOptimisticFollow,
+  applyOptimisticReaction,
+  applyOptimisticRead,
+  applyOptimisticRemoveComment,
+  applyOptimisticSave,
+  buildOptimisticComment,
+  confirmOptimisticComment,
+  loadCachedFeed,
+  saveCachedFeed,
+} from "./optimistic";
 import { PostCard } from "./PostCard";
 import {
   emptyProfile,
@@ -129,7 +152,7 @@ function Root() {
 
   useEffect(() => {
     if (!isAndroidNative) return;
-    const minTimer = window.setTimeout(() => setBootReady(true), 1150);
+    const minTimer = window.setTimeout(() => setBootReady(true), 420);
     return () => window.clearTimeout(minTimer);
   }, []);
 
@@ -212,13 +235,17 @@ function App({
   profile: UserProfile;
   setProfile: Dispatch<SetStateAction<UserProfile>>;
 }) {
-  const [feed, setFeed] = useState<Feed>({
+  const cacheOwner = ownerKey || (!auth ? "demo" : null);
+  const emptyFeed: Feed = {
     posts: [],
     channels: [],
     subscribed: false,
     nativeReady: false,
-  });
-  const [status, setStatus] = useState("Memuat…");
+  };
+  const [feed, setFeed] = useState<Feed>(() => loadCachedFeed(cacheOwner) ?? emptyFeed);
+  const [status, setStatus] = useState(() => (loadCachedFeed(cacheOwner) ? "" : "Memuat…"));
+  const [pullDistance, setPullDistance] = useState(0);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   const [online, setOnline] = useState(() =>
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -252,10 +279,52 @@ function App({
   const avatarInput = useRef<HTMLInputElement>(null);
   const timer = useRef(0);
   const pending = useRef(0);
+  const feedRef = useRef<Feed>(feed);
+  const mutationSeq = useRef(0);
+  const inFlightMutations = useRef(0);
+  const reactionSeq = useRef(new Map<string, number>());
+  const reactionBase = useRef(
+    new Map<string, { reaction: Reaction | null; counts: Post["counts"] }>(),
+  );
   const profileRef = useRef(profile);
   const syncedMetaProfile = useRef(false);
   const autoPushAttempted = useRef(false);
   const backState = useRef({ modal: "", drawer: false, query: "", view: "home" });
+  const pullState = useRef({
+    active: false,
+    startX: 0,
+    startY: 0,
+    distance: 0,
+    crossed: false,
+    refreshing: false,
+  });
+
+  const syncBadges = useCallback((data: Feed) => {
+    const unreadCount = data.posts.filter((post) => !post.seen).length;
+    document.title = unreadCount
+      ? `(${unreadCount}) Central — Pusat Informasi`
+      : "Central — Pusat Informasi";
+    if (unreadCount) void navigator.setAppBadge?.(unreadCount).catch(() => {});
+    else void navigator.clearAppBadge?.().catch(() => {});
+  }, []);
+
+  const applyLocalFeed = useCallback(
+    (updater: (prev: Feed) => Feed) => {
+      mutationSeq.current++;
+      setFeed((prev) => {
+        const next = updater(prev);
+        feedRef.current = next;
+        saveCachedFeed(cacheOwner, next);
+        syncBadges(next);
+        return next;
+      });
+    },
+    [cacheOwner, syncBadges],
+  );
+
+  useEffect(() => {
+    feedRef.current = feed;
+  }, [feed]);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -277,47 +346,47 @@ function App({
   }, []);
 
   const refresh = useCallback(async () => {
+    const seqBefore = mutationSeq.current;
     const revision = ++pending.current;
     try {
       const data: Feed = await request("feed");
-      if (revision === pending.current) {
-        setFeed(data);
-        if (auth) setAdmin(data.isAdmin ? "admin" : "");
-        if (data.me?.profile) {
-          const serverProfile = normalizeProfile(data.me.profile);
-          if (serverProfile.fullName || serverProfile.avatar) {
-            setProfile(serverProfile);
-          } else if (profileRef.current.fullName && !syncedMetaProfile.current) {
-            syncedMetaProfile.current = true;
-            void request("action", {
-              action: "profile",
-              fullName: profileRef.current.fullName,
-              identityNumber: profileRef.current.identityNumber,
-              unit: profileRef.current.unit,
-              roleTitle: profileRef.current.roleTitle,
-              phone: profileRef.current.phone,
-              bio: profileRef.current.bio,
-            }).catch(() => {});
-          }
+      if (revision !== pending.current) return;
+      if (mutationSeq.current !== seqBefore || inFlightMutations.current > 0) return;
+      feedRef.current = data;
+      setFeed(data);
+      saveCachedFeed(cacheOwner, data);
+      if (auth) setAdmin(data.isAdmin ? "admin" : "");
+      if (data.me?.profile) {
+        const serverProfile = normalizeProfile(data.me.profile);
+        if (serverProfile.fullName || serverProfile.avatar) {
+          setProfile(serverProfile);
+        } else if (profileRef.current.fullName && !syncedMetaProfile.current) {
+          syncedMetaProfile.current = true;
+          void request("action", {
+            action: "profile",
+            fullName: profileRef.current.fullName,
+            identityNumber: profileRef.current.identityNumber,
+            unit: profileRef.current.unit,
+            roleTitle: profileRef.current.roleTitle,
+            phone: profileRef.current.phone,
+            bio: profileRef.current.bio,
+          }).catch(() => {});
         }
-        const unread = data.posts.filter((post) => !post.seen).length;
-        document.title = unread
-          ? `(${unread}) Central — Pusat Informasi`
-          : "Central — Pusat Informasi";
-        if (unread) void navigator.setAppBadge?.(unread).catch(() => {});
-        else void navigator.clearAppBadge?.().catch(() => {});
-        setStatus("");
       }
+      syncBadges(data);
+      setStatus("");
     } catch (error) {
       if (revision === pending.current) {
-        setStatus(
-          navigator.onLine
-            ? (error as Error).message || "Koneksi bermasalah. Coba lagi."
-            : "Anda sedang offline. Periksa koneksi internet Anda.",
-        );
+        if (feedRef.current.posts.length === 0 && feedRef.current.channels.length === 0) {
+          setStatus(
+            navigator.onLine
+              ? (error as Error).message || "Koneksi bermasalah. Coba lagi."
+              : "Anda sedang offline. Periksa koneksi internet Anda.",
+          );
+        }
       }
     }
-  }, [setProfile]);
+  }, [cacheOwner, setProfile, syncBadges]);
 
   const go = useCallback((dest: string) => {
     setQuery("");
@@ -331,6 +400,80 @@ function App({
   useEffect(() => {
     backState.current = { modal, drawer, query, view };
   }, [modal, drawer, query, view]);
+
+  useEffect(() => {
+    const THRESHOLD = 62;
+    const MAX_PULL = 86;
+    const onTouchStart = (e: TouchEvent) => {
+      if (
+        e.touches.length !== 1 ||
+        pullState.current.refreshing ||
+        window.scrollY > 0 ||
+        document.querySelector("dialog[open]") ||
+        backState.current.drawer
+      ) {
+        pullState.current.active = false;
+        return;
+      }
+      pullState.current.active = true;
+      pullState.current.startX = e.touches[0].clientX;
+      pullState.current.startY = e.touches[0].clientY;
+      pullState.current.distance = 0;
+      pullState.current.crossed = false;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pullState.current.active || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - pullState.current.startX;
+      const dy = e.touches[0].clientY - pullState.current.startY;
+      if (dy <= 0 || window.scrollY > 0 || Math.abs(dx) > dy * 0.7) {
+        if (pullState.current.distance > 0) {
+          pullState.current.distance = 0;
+          setPullDistance(0);
+        }
+        if (dy < -8) pullState.current.active = false;
+        return;
+      }
+      const damped = Math.min(MAX_PULL, Math.round(dy * 0.45));
+      pullState.current.distance = damped;
+      setPullDistance(damped);
+      if (damped >= THRESHOLD && !pullState.current.crossed) {
+        pullState.current.crossed = true;
+        triggerHaptic("selection");
+      } else if (damped < THRESHOLD && pullState.current.crossed) {
+        pullState.current.crossed = false;
+      }
+    };
+    const onTouchEnd = () => {
+      if (!pullState.current.active) return;
+      pullState.current.active = false;
+      const pulled = pullState.current.distance;
+      if (pulled >= THRESHOLD && !pullState.current.refreshing) {
+        pullState.current.refreshing = true;
+        setPullRefreshing(true);
+        setPullDistance(52);
+        void refresh().finally(() => {
+          triggerHaptic("success");
+          pullState.current.refreshing = false;
+          pullState.current.distance = 0;
+          setPullRefreshing(false);
+          setPullDistance(0);
+        });
+      } else {
+        pullState.current.distance = 0;
+        setPullDistance(0);
+      }
+    };
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [refresh]);
 
   useEffect(() => {
     if (!native || !feed.nativeReady || feed.subscribed || autoPushAttempted.current) return;
@@ -472,12 +615,222 @@ function App({
     }
   }
   async function act(action: string, id: string, value?: unknown, message?: string) {
+    triggerHaptic(action === "read" ? "success" : "light");
+
+    if (action === "react") {
+      const prevPost = feedRef.current.posts.find((p) => p.id === id);
+      if (!prevPost) return;
+      if (!reactionBase.current.has(id)) {
+        reactionBase.current.set(id, {
+          reaction: prevPost.reaction,
+          counts: { ...prevPost.counts },
+        });
+      }
+      const nextSeq = (reactionSeq.current.get(id) ?? 0) + 1;
+      reactionSeq.current.set(id, nextSeq);
+      applyLocalFeed((prev) =>
+        applyOptimisticReaction(prev, id, (value ?? null) as Reaction | null),
+      );
+      inFlightMutations.current++;
+      try {
+        await request("action", { action, id, value });
+        if (reactionSeq.current.get(id) === nextSeq) {
+          reactionBase.current.delete(id);
+        }
+      } catch (e) {
+        if (reactionSeq.current.get(id) === nextSeq) {
+          const base = reactionBase.current.get(id);
+          reactionBase.current.delete(id);
+          if (base) {
+            applyLocalFeed((prev) => ({
+              ...prev,
+              posts: prev.posts.map((p) =>
+                p.id === id ? { ...p, reaction: base.reaction, counts: base.counts } : p,
+              ),
+            }));
+          }
+          toast((e as Error).message);
+        }
+      } finally {
+        inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+      }
+      return;
+    }
+
+    if (action === "save") {
+      const nextSaved = Boolean(value);
+      applyLocalFeed((prev) => applyOptimisticSave(prev, id, nextSaved));
+      if (message) toast(message);
+      inFlightMutations.current++;
+      try {
+        await request("action", { action, id, value: nextSaved });
+      } catch (e) {
+        applyLocalFeed((prev) => applyOptimisticSave(prev, id, !nextSaved));
+        toast((e as Error).message);
+      } finally {
+        inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+      }
+      return;
+    }
+
+    if (action === "read") {
+      const prevPost = feedRef.current.posts.find((p) => p.id === id);
+      if (!prevPost || prevPost.seen) return;
+      const prevReaders = prevPost.readers;
+      applyLocalFeed((prev) => applyOptimisticRead(prev, id));
+      if (message) toast(message);
+      inFlightMutations.current++;
+      try {
+        await request("action", { action, id });
+      } catch (e) {
+        applyLocalFeed((prev) => ({
+          ...prev,
+          posts: prev.posts.map((p) =>
+            p.id === id ? { ...p, seen: false, readers: prevReaders } : p,
+          ),
+        }));
+        toast((e as Error).message);
+      } finally {
+        inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+      }
+      return;
+    }
+
+    if (action === "follow") {
+      const nextFollowed = Boolean(value);
+      applyLocalFeed((prev) => applyOptimisticFollow(prev, id, nextFollowed));
+      if (message) toast(message);
+      inFlightMutations.current++;
+      try {
+        await request("action", { action, id, value: nextFollowed });
+      } catch (e) {
+        applyLocalFeed((prev) => applyOptimisticFollow(prev, id, !nextFollowed));
+        toast((e as Error).message);
+        return;
+      } finally {
+        inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+      }
+      void refresh();
+      return;
+    }
+
     try {
       await request("action", { action, id, value });
       await refresh();
       if (message) toast(message);
     } catch (e) {
       toast((e as Error).message);
+    }
+  }
+
+  async function handleAddComment(postId: string, text: string) {
+    const tempId = `temp-${crypto.randomUUID()}`;
+    const optimistic = buildOptimisticComment({
+      tempId,
+      postId,
+      text,
+      profile: profileRef.current,
+      email,
+      memberId: feedRef.current.me?.id ?? "",
+      isAdmin: !!admin,
+    });
+    triggerHaptic("light");
+    applyLocalFeed((prev) => applyOptimisticAddComment(prev, postId, optimistic));
+    inFlightMutations.current++;
+    try {
+      const res = (await request("action", { action: "comment", id: postId, text })) as {
+        id?: string;
+      };
+      if (res?.id) {
+        applyLocalFeed((prev) => confirmOptimisticComment(prev, postId, tempId, String(res.id)));
+      }
+      toast("Komentar ditambahkan");
+    } catch (e) {
+      applyLocalFeed((prev) => applyOptimisticRemoveComment(prev, postId, tempId));
+      toast((e as Error).message);
+      throw e;
+    } finally {
+      inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+    }
+  }
+
+  async function handleEditComment(postId: string, comment: Comment, text: string) {
+    const prevSnapshot = {
+      text: comment.text,
+      edited: comment.edited,
+      editedAt: comment.editedAt ?? null,
+    };
+    triggerHaptic("light");
+    applyLocalFeed((prev) => applyOptimisticEditComment(prev, postId, comment.id, text));
+    toast("Komentar diperbarui");
+    inFlightMutations.current++;
+    try {
+      await request("action", { action: "updateComment", id: comment.id, text });
+    } catch (e) {
+      applyLocalFeed((prev) => ({
+        ...prev,
+        posts: prev.posts.map((post) =>
+          post.id !== postId || !post.comments
+            ? post
+            : {
+                ...post,
+                comments: post.comments.map((cm) =>
+                  cm.id === comment.id ? { ...cm, ...prevSnapshot } : cm,
+                ),
+              },
+        ),
+      }));
+      toast((e as Error).message);
+    } finally {
+      inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+    }
+  }
+
+  async function handleDeleteComment(postId: string, comment: Comment) {
+    const prevPost = feedRef.current.posts.find((p) => p.id === postId);
+    const prevComments = prevPost?.comments ? [...prevPost.comments] : [];
+    const prevCount = prevPost?.commentCount ?? prevComments.length;
+    triggerHaptic("medium");
+    applyLocalFeed((prev) => applyOptimisticRemoveComment(prev, postId, comment.id));
+    toast("Komentar dihapus");
+    inFlightMutations.current++;
+    try {
+      if (comment.mine) {
+        await request("action", { action: "deleteComment", id: comment.id });
+      } else {
+        await request("admin", { action: "adminDeleteComment", id: comment.id }, admin);
+      }
+    } catch (e) {
+      applyLocalFeed((prev) => ({
+        ...prev,
+        posts: prev.posts.map((post) =>
+          post.id === postId ? { ...post, comments: prevComments, commentCount: prevCount } : post,
+        ),
+      }));
+      toast((e as Error).message);
+    } finally {
+      inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
+    }
+  }
+
+  async function handleDeletePost(post: Post) {
+    const prevIndex = feedRef.current.posts.findIndex((p) => p.id === post.id);
+    triggerHaptic("medium");
+    applyLocalFeed((prev) => applyOptimisticDeletePost(prev, post.id));
+    toast("Pengumuman dihapus");
+    inFlightMutations.current++;
+    try {
+      await request("admin", { action: "deletePost", id: post.id }, admin);
+    } catch (e) {
+      applyLocalFeed((prev) => {
+        if (prev.posts.some((p) => p.id === post.id)) return prev;
+        const nextPosts = [...prev.posts];
+        nextPosts.splice(prevIndex >= 0 ? Math.min(prevIndex, nextPosts.length) : 0, 0, post);
+        return { ...prev, posts: nextPosts };
+      });
+      toast((e as Error).message);
+    } finally {
+      inFlightMutations.current = Math.max(0, inFlightMutations.current - 1);
     }
   }
   async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
@@ -648,6 +1001,32 @@ function App({
           </div>
         </div>
       </header>
+      {(pullDistance > 6 || pullRefreshing) && (
+        <div
+          className={`ptrIndicator${pullRefreshing ? " refreshing" : ""}${pullDistance >= 62 ? " ready" : ""}`}
+          style={{
+            transform: `translate(-50%, ${Math.max(0, pullDistance - 12)}px)`,
+            opacity: Math.min(1, pullDistance / 36),
+          }}
+          aria-live="polite"
+        >
+          <RefreshCw
+            size={17}
+            style={
+              pullRefreshing
+                ? undefined
+                : { transform: `rotate(${Math.round(pullDistance * 4)}deg)` }
+            }
+          />
+          <span>
+            {pullRefreshing
+              ? "Menyegarkan…"
+              : pullDistance >= 62
+                ? "Lepas untuk menyegarkan"
+                : "Tarik untuk menyegarkan"}
+          </span>
+        </div>
+      )}
       <div className="container layout">
         {!isAndroidNative && drawer && (
           <button
@@ -862,12 +1241,14 @@ function App({
                 post={p}
                 channel={c}
                 act={act}
-                refresh={refresh}
+                onAddComment={handleAddComment}
+                onEditComment={handleEditComment}
+                onDeleteComment={handleDeleteComment}
+                onDeletePost={handleDeletePost}
                 onEditPost={(post) => open("admin", post)}
                 go={go}
                 toast={toast}
                 admin={!!admin}
-                adminKey={admin}
                 isDetail={view === `post/${p.id}`}
               />
             );

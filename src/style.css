@@ -2459,3 +2459,91 @@ dialog .adminSearch input {
   color: #1855cc;
   font-size: 14px;
 }
+
+/* Native micro-interactions, optimistic comment feedback & pull-to-refresh */
+.reaction,
+.more,
+.follow,
+.read,
+.primary,
+.commentSubmit,
+.bottomnav button {
+  transition:
+    color 0.16s,
+    background-color 0.16s,
+    border-color 0.16s,
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reaction:active:not(:disabled),
+.more:active:not(:disabled),
+.follow:active:not(:disabled),
+.read:active:not(:disabled),
+.primary:active:not(:disabled),
+.commentSubmit:active:not(:disabled),
+.bottomnav button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.popped {
+  animation: popBounce 0.32s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+.commentItem {
+  animation: commentIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.commentPending {
+  opacity: 0.72;
+}
+.ptrIndicator {
+  position: fixed;
+  top: calc(var(--nav) + env(safe-area-inset-top, 0px) + 6px);
+  left: 50%;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #354156;
+  border: 1px solid #dbe4f5;
+  box-shadow: 0 8px 24px rgba(16, 28, 54, 0.12);
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: none;
+  transition: transform 0.12s ease-out;
+}
+.ptrIndicator.ready,
+.ptrIndicator.refreshing {
+  color: var(--blue);
+  border-color: #b7cffd;
+}
+.ptrIndicator.refreshing svg {
+  animation: spin360 0.75s linear infinite;
+}
+@keyframes popBounce {
+  0% {
+    transform: scale(0.86);
+  }
+  55% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes commentIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .popped,
+  .commentItem,
+  .ptrIndicator.refreshing svg {
+    animation: none;
+  }
+}
