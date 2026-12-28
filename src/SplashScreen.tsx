@@ -1,3 +1,5 @@
+import { isAndroidNative } from "./client";
+
 export function SplashScreen({
   message = "Menyiapkan Central…",
   exiting = false,
@@ -5,6 +7,49 @@ export function SplashScreen({
   message?: string;
   exiting?: boolean;
 }) {
+  if (isAndroidNative) {
+    return (
+      <div
+        className={`stSplash${exiting ? " exiting" : ""}`}
+        role="status"
+        aria-live="polite"
+        aria-label="Memuat Central"
+      >
+        <div className="stSplashCenter">
+          <div className="stSplashMarkWrap">
+            <span className="stSplashHalo" aria-hidden="true" />
+            <div className="stSplashMark">
+              <svg viewBox="0 0 40 40" aria-hidden="true" fill="none">
+                <path
+                  d="M33.7 11a16.5 16.5 0 1 0 0 18"
+                  stroke="#FFFFFF"
+                  strokeWidth="5.6"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M26.8 15.6a8 8 0 1 0 0 8.8"
+                  stroke="#FFFFFF"
+                  strokeWidth="4.6"
+                  strokeLinecap="round"
+                />
+                <circle cx="34" cy="20" r="3" fill="#FFFFFF" />
+              </svg>
+            </div>
+          </div>
+          <h1 className="stSplashTitle">Central</h1>
+          <p className="stSplashSub">Saluran Informasi &amp; Pengumuman Resmi</p>
+        </div>
+
+        <div className="stSplashFoot">
+          <div className="stSplashBar" aria-hidden="true">
+            <span />
+          </div>
+          <span className="stSplashMsg">{message}</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`splashOverlay${exiting ? " exiting" : ""}`}
