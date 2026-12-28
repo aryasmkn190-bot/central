@@ -1,30 +1,43 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  BellRing,
-  KeyRound,
-  Loader2,
-  Mail,
-  MailCheck,
-  Radio,
-  RotateCw,
-  ShieldCheck,
-  Sparkles,
-  UserRound,
-} from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { Check, ChevronLeft, Delete, Loader2, Mail, UserRound } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { auth } from "./auth";
-import { isAndroidNative } from "./client";
+import { isAndroidNative, triggerHaptic } from "./client";
+
+function CentralMark({ sm = false }: { sm?: boolean }) {
+  return (
+    <span className={`stBrandCircle${sm ? " sm" : ""}`} aria-hidden="true">
+      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <path
+          d="M33.7 11a16.5 16.5 0 1 0 0 18"
+          stroke="#FFFFFF"
+          strokeWidth="5.6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M26.8 15.6a8 8 0 1 0 0 8.8"
+          stroke="#FFFFFF"
+          strokeWidth="4.6"
+          strokeLinecap="round"
+        />
+        <circle cx="34" cy="20" r="3" fill="#FFFFFF" />
+      </svg>
+    </span>
+  );
+}
 
 export function SignIn() {
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [otpCode, setOtpCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errorTick, setErrorTick] = useState(0);
   const [retryAt, setRetryAt] = useState(0);
   const [now, setNow] = useState(Date.now);
+  const otpInputRef = useRef<HTMLInputElement>(null);
   const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000));
 
   useEffect(() => {
@@ -50,6 +63,10 @@ export function SignIn() {
 
   async function authenticate(code?: string) {
     if (!auth || busy || (!code && remaining)) return;
+    if (!code && mode === "register" && !acceptedTerms) {
+      fail("Centang persetujuan Kebijakan Privasi terlebih dahulu.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -69,9 +86,12 @@ export function SignIn() {
             data: { full_name: trimmedName, profile_completed: true },
           });
         }
+        triggerHaptic("success");
       } else {
         cooldown();
+        setOtpCode("");
         setSent(true);
+        triggerHaptic("light");
       }
     } catch {
       fail(
@@ -87,243 +107,316 @@ export function SignIn() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void authenticate(
-      sent ? String(new FormData(event.currentTarget).get("code")).trim() : undefined,
+      sent
+        ? (isAndroidNative ? otpCode : String(new FormData(event.currentTarget).get("code"))).trim()
+        : undefined,
     );
   }
 
-  if (isAndroidNative) {
-    return (
-      <main className="loginNative">
-        <section className="loginHero">
-          <div className="heroOrb heroOrbOne" aria-hidden="true" />
-          <div className="heroOrb heroOrbTwo" aria-hidden="true" />
-          <div className="heroArc heroArcOne" aria-hidden="true" />
-          <div className="heroArc heroArcTwo" aria-hidden="true" />
+  function appendDigit(digit: string) {
+    if (busy) return;
+    triggerHaptic("light");
+    setError("");
+    setOtpCode((prev) => (prev.length >= 8 ? prev : `${prev}${digit}`));
+  }
 
-          <div className="heroInner">
-            <div className="heroTopRow">
-              <div className="heroBrand">
-                <span className="heroLogoTile">
-                  <img src="/central.svg" alt="" />
-                </span>
-                <span>Central</span>
+  function backspaceDigit() {
+    if (busy) return;
+    triggerHaptic("selection");
+    setError("");
+    setOtpCode((prev) => prev.slice(0, -1));
+  }
+
+  async function pasteOtpFromClipboard() {
+    if (busy) return;
+    triggerHaptic("light");
+    try {
+      const text = await navigator.clipboard?.readText();
+      const digits = (text ?? "").replace(/\D/g, "").slice(0, 8);
+      if (digits) {
+        setOtpCode(digits);
+        setError("");
+      } else {
+        otpInputRef.current?.focus();
+      }
+    } catch {
+      otpInputRef.current?.focus();
+    }
+  }
+
+  if (isAndroidNative) {
+    if (sent) {
+      const slotCount = otpCode.length > 6 ? 8 : 6;
+      const slotKeys = ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"].slice(0, slotCount);
+      return (
+        <main className="stAuthPage">
+          <div className="stAuthTop">
+            <header className="stAuthBar">
+              <button
+                type="button"
+                className="stIconBtn"
+                aria-label="Kembali"
+                disabled={busy}
+                onClick={() => {
+                  triggerHaptic("selection");
+                  setSent(false);
+                  setOtpCode("");
+                  setError("");
+                }}
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <h1>Verifikasi Email</h1>
+              <div />
+            </header>
+
+            <section className="stAuthHeading">
+              <h2>Verifikasi Email</h2>
+              <p>
+                Masukkan kode verifikasi 6–8 digit yang telah kami kirim ke
+                <span className="stAuthEmailHighlight">{email}</span>
+              </p>
+            </section>
+
+            <div className="stOtpSlotsWrap">
+              <input
+                ref={otpInputRef}
+                className="stOtpHiddenInput"
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                aria-label="Kode verifikasi OTP"
+                value={otpCode}
+                onChange={(e) => {
+                  setError("");
+                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 8));
+                }}
+              />
+              <div className={`stOtpSlots${slotCount > 6 ? " compact" : ""}`} aria-hidden="true">
+                {slotKeys.map((slotKey, idx) => {
+                  const digit = otpCode[idx] ?? "";
+                  const isActive = idx === Math.min(otpCode.length, slotCount - 1) && !digit;
+                  return (
+                    <div
+                      key={slotKey}
+                      className={`stOtpSlot${digit ? " filled" : ""}${isActive ? " active" : ""}`}
+                    >
+                      {digit ? (
+                        <span className="stOtpDigit">{digit}</span>
+                      ) : (
+                        <span className="stOtpDot" aria-hidden="true" />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <span className="heroLivePill">
-                <i aria-hidden="true" />
-                {sent ? "Verifikasi OTP" : "Real-Time"}
-              </span>
             </div>
 
-            <div className="heroBody" key={sent ? "hero-otp" : "hero-email"}>
-              {sent ? (
+            {error && (
+              <p key={errorTick} role="alert" className="stAuthError" style={{ marginBottom: 16 }}>
+                {error}
+              </p>
+            )}
+
+            <p className="stOtpHelper">
+              Belum menerima kode?
+              <button
+                type="button"
+                disabled={busy || remaining > 0}
+                onClick={() => void authenticate()}
+              >
+                {remaining ? `Kirim ulang (${remaining} dtk)` : "Kirim ulang kode"}
+              </button>
+            </p>
+
+            <button
+              type="button"
+              className="stPrimaryPill"
+              disabled={busy || otpCode.length < 6}
+              onClick={() => void authenticate(otpCode)}
+            >
+              {busy ? (
                 <>
-                  <div className="heroIconBadge" aria-hidden="true">
-                    <MailCheck size={24} />
-                  </div>
-                  <h1>Periksa email Anda</h1>
-                  <p>Kami telah mengirimkan kode verifikasi sekali pakai ke alamat email Anda.</p>
-                  <div className="heroEmailChip">
-                    <Mail size={14} />
-                    <span>{email}</span>
-                  </div>
+                  <Loader2 size={18} className="spin" />
+                  <span>Memverifikasi…</span>
                 </>
               ) : (
-                <>
-                  <span className="heroEyebrow">
-                    <Sparkles size={13} />
-                    Pusat Informasi Resmi
-                  </span>
-                  <h1>Tetap terhubung di setiap pengumuman</h1>
-                  <p>
-                    Ikuti saluran aktif dan terima pembaruan penting langsung di perangkat Anda.
-                  </p>
-                  <div className="heroFeatures">
-                    <span className="heroChip">
-                      <BellRing size={13} />
-                      Push Instan
-                    </span>
-                    <span className="heroChip">
-                      <Radio size={13} />
-                      Saluran Resmi
-                    </span>
-                    <span className="heroChip">
-                      <ShieldCheck size={13} />
-                      Login OTP
-                    </span>
-                  </div>
-                </>
+                "Verifikasi Kode"
               )}
-            </div>
+            </button>
           </div>
 
-          <svg
-            className="heroCurve"
-            viewBox="0 0 1440 165"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path
-              className="heroWaveBack"
-              d="M0,70 C270,150 540,5 860,72 C1130,128 1310,42 1440,68 L1440,165 L0,165 Z"
-              fill="rgba(255,255,255,0.18)"
-            />
-            <path
-              className="heroWaveMid"
-              d="M0,104 C330,22 660,152 1020,88 C1230,52 1360,96 1440,86 L1440,165 L0,165 Z"
-              fill="rgba(255,255,255,0.38)"
-            />
-            <path
-              d="M0,118 C360,176 740,48 1130,110 C1285,134 1385,112 1440,94 L1440,165 L0,165 Z"
-              fill="#f6f8fd"
-            />
-          </svg>
-        </section>
-
-        <section className="loginSheet">
-          <div className="loginStepper" aria-hidden="true">
-            <span className={`stepPill${!sent ? " active" : " done"}`}>1. Email</span>
-            <span className={`stepLine${sent ? " filled" : ""}`} />
-            <span className={`stepPill${sent ? " active" : ""}`}>2. Kode OTP</span>
-          </div>
-
-          <form
-            className="loginNativeForm"
-            onSubmit={submit}
-            key={sent ? "form-otp" : "form-email"}
-          >
-            <div className="loginSheetHead">
-              <h2>{sent ? "Masukkan kode verifikasi" : "Masuk atau daftar"}</h2>
-              <small>
-                {sent
-                  ? "Masukkan 6–8 digit kode dari kotak masuk atau folder spam Anda."
-                  : "Cukup gunakan email Anda — tanpa perlu mengingat kata sandi."}
-              </small>
+          <footer className="stAuthFoot">
+            <div className="stKeypad">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((num) => (
+                <button key={num} type="button" disabled={busy} onClick={() => appendDigit(num)}>
+                  {num}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="stKeyAction"
+                disabled={busy}
+                onClick={() => void pasteOtpFromClipboard()}
+              >
+                Tempel
+              </button>
+              <button type="button" disabled={busy} onClick={() => appendDigit("0")}>
+                0
+              </button>
+              <button
+                type="button"
+                aria-label="Hapus digit"
+                disabled={busy || !otpCode.length}
+                onClick={backspaceDigit}
+              >
+                <Delete size={22} />
+              </button>
             </div>
+          </footer>
+        </main>
+      );
+    }
 
-            {sent ? (
-              <>
-                <label className="nativeField">
-                  <span>Kode verifikasi</span>
-                  <div className="inputBox otpBox">
-                    <KeyRound size={18} className="fieldIcon" />
-                    <input
-                      key={retryAt}
-                      maxLength={10}
-                      required
-                      name="code"
-                      autoComplete="one-time-code"
-                      inputMode="numeric"
-                      pattern="[0-9]{6,10}"
-                      placeholder="••••••"
-                    />
-                  </div>
-                </label>
+    const isRegister = mode === "register";
+    return (
+      <main className="stAuthPage">
+        <div className="stAuthTop">
+          <header className="stAuthBar">
+            <div />
+            <h1>{isRegister ? "Daftar" : "Masuk"}</h1>
+            <div />
+          </header>
 
-                <label className="nativeField">
-                  <span>Nama lengkap (opsional untuk akun baru)</span>
-                  <div className="inputBox">
-                    <UserRound size={18} className="fieldIcon" />
-                    <input
-                      maxLength={80}
-                      name="fullName"
-                      autoComplete="name"
-                      placeholder="Nama lengkap Anda"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                    />
-                  </div>
-                </label>
-              </>
-            ) : (
-              <label className="nativeField">
-                <span>Alamat email</span>
-                <div className="inputBox">
-                  <Mail size={18} className="fieldIcon" />
+          <section className="stAuthHeading" key={mode}>
+            {!isRegister && <CentralMark />}
+            <div>
+              <h2>{isRegister ? "Bergabung dengan Central" : "Selamat datang kembali"}</h2>
+              <p>
+                {isRegister
+                  ? "Buat akun menggunakan email untuk mulai mengikuti saluran informasi resmi."
+                  : "Masuk ke akun Central Anda untuk memantau saluran informasi."}
+              </p>
+            </div>
+          </section>
+
+          <form className="stAuthForm" onSubmit={submit}>
+            {isRegister && (
+              <label className="stField">
+                <span>Nama Lengkap</span>
+                <div className="stInputWrap">
                   <input
-                    key="email"
                     required
-                    type="email"
+                    maxLength={80}
+                    name="fullName"
+                    autoComplete="name"
                     disabled={busy}
-                    autoComplete="email"
-                    placeholder="nama@contoh.id"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value.trim())}
+                    placeholder="Nama lengkap Anda"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
                   />
+                  <UserRound size={19} aria-hidden="true" />
                 </div>
               </label>
             )}
 
+            <label className="stField">
+              <span>Alamat Email</span>
+              <div className="stInputWrap">
+                <input
+                  key="email"
+                  required
+                  type="email"
+                  disabled={busy}
+                  autoComplete="email"
+                  placeholder="nama@contoh.id"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value.trim())}
+                />
+                <Mail size={19} aria-hidden="true" />
+              </div>
+            </label>
+
+            {isRegister && (
+              <div className="stTermsRow">
+                <button
+                  type="button"
+                  aria-pressed={acceptedTerms}
+                  aria-label="Setuju dengan Kebijakan Privasi"
+                  className="stTermsCheck"
+                  onClick={() => {
+                    triggerHaptic("selection");
+                    setAcceptedTerms((v) => !v);
+                  }}
+                >
+                  {acceptedTerms && <Check size={13} strokeWidth={3} />}
+                </button>
+                <p>
+                  Dengan membuat akun, Anda menyetujui{" "}
+                  <a
+                    href="https://central.bergerak.space/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Kebijakan Privasi
+                  </a>{" "}
+                  Central.
+                </p>
+              </div>
+            )}
+
             {error && (
-              <p key={errorTick} role="alert" className="loginErrorBox">
+              <p key={errorTick} role="alert" className="stAuthError">
                 {error}
               </p>
             )}
 
             <button
-              className="primaryNative"
-              disabled={busy || (!sent && remaining > 0)}
+              className="stPrimaryPill"
+              disabled={busy || remaining > 0 || (isRegister && !acceptedTerms)}
               type="submit"
             >
               {busy ? (
                 <>
                   <Loader2 size={18} className="spin" />
-                  <span>Memproses…</span>
-                </>
-              ) : sent ? (
-                <>
-                  <span>Masuk</span>
-                  <ArrowRight size={18} className="ctaArrow" />
+                  <span>Mengirim kode…</span>
                 </>
               ) : remaining ? (
-                <span>Kirim kode ({remaining} dtk)</span>
+                `Kirim kode (${remaining} dtk)`
+              ) : isRegister ? (
+                "Daftar Sekarang"
               ) : (
-                <>
-                  <span>Kirim kode</span>
-                  <ArrowRight size={18} className="ctaArrow" />
-                </>
+                "Masuk dengan Kode Email"
               )}
             </button>
-
-            {sent && (
-              <div className="nativeSecondaryActions">
-                <button
-                  className="ghostNative"
-                  type="button"
-                  disabled={busy || remaining > 0}
-                  onClick={() => void authenticate()}
-                >
-                  <RotateCw size={15} />
-                  {remaining ? `Kirim ulang dalam ${remaining} dtk` : "Kirim ulang kode"}
-                </button>
-                <button
-                  disabled={busy}
-                  className="linkNative"
-                  type="button"
-                  onClick={() => {
-                    setSent(false);
-                    setError("");
-                  }}
-                >
-                  <ArrowLeft size={15} />
-                  Kembali ke alamat email
-                </button>
-              </div>
-            )}
           </form>
+        </div>
 
+        <footer className="stAuthFoot">
+          <p className="stAuthSwitch">
+            {isRegister ? "Sudah punya akun?" : "Belum punya akun?"}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                triggerHaptic("selection");
+                setError("");
+                setMode(isRegister ? "login" : "register");
+              }}
+            >
+              {isRegister ? "Masuk" : "Daftar Sekarang"}
+            </button>
+          </p>
           <a
-            className="privacyLink"
+            className="stAuthPrivacy"
             href="https://central.bergerak.space/privacy"
             target="_blank"
             rel="noopener noreferrer"
           >
             Kebijakan Privasi
           </a>
-          <footer className="loginTrust">
-            <ShieldCheck size={15} />
-            <span>Autentikasi aman melalui verifikasi email OTP</span>
-          </footer>
-        </section>
+        </footer>
       </main>
     );
   }

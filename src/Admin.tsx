@@ -33,6 +33,7 @@ type EditablePost = Pick<
 type Props = {
   channels: Channel[];
   initialEditPost?: EditablePost | null;
+  initialChannelId?: string;
   close: () => void;
   go: (view: string) => void;
   admin: string;
@@ -49,13 +50,22 @@ function MemberAvatar({ name, avatar }: { name: string; avatar: string | null })
   );
 }
 
-export function Admin({ channels, initialEditPost, close, go, admin, setAdmin, done }: Props) {
+export function Admin({
+  channels,
+  initialEditPost,
+  initialChannelId,
+  close,
+  go,
+  admin,
+  setAdmin,
+  done,
+}: Props) {
   const [tab, setTab] = useState<Tab>("compose");
   const [createChannelMode, setCreateChannelMode] = useState(false);
   const [editingPost, setEditingPost] = useState<EditablePost | null>(initialEditPost ?? null);
   const [removePostImage, setRemovePostImage] = useState(false);
   const [selectedChannel, setSelectedChannel] = useState(
-    initialEditPost?.channelId ?? channels[0]?.id ?? "",
+    initialEditPost?.channelId ?? initialChannelId ?? channels[0]?.id ?? "",
   );
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);

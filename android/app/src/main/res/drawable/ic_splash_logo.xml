@@ -6,10 +6,10 @@
     android:viewportHeight="288">
     <!-- Centered inside the 160dp circular safe zone of Android 12+ SplashScreen -->
     <path
-        android:fillColor="#26FFFFFF"
+        android:fillColor="#1A2563EB"
         android:pathData="M144,80a64,64 0 1,0 0,128a64,64 0 1,0 0,-128z" />
     <path
-        android:fillColor="#FFFFFFFF"
+        android:fillColor="#FF2563EB"
         android:pathData="M144,96a48,48 0 1,0 0,96a48,48 0 1,0 0,-96z" />
     <group
         android:translateX="114"
@@ -19,15 +19,15 @@
         <path
             android:pathData="M33.7,11a16.5,16.5 0 1,0 0,18"
             android:strokeWidth="6.4"
-            android:strokeColor="#FF245FF5"
+            android:strokeColor="#FFFFFFFF"
             android:strokeLineCap="round" />
         <path
             android:pathData="M26.8,15.6a8,8 0 1,0 0,8.8"
             android:strokeWidth="5.0"
-            android:strokeColor="#FF245FF5"
+            android:strokeColor="#FFFFFFFF"
             android:strokeLineCap="round" />
         <path
-            android:fillColor="#FF245FF5"
+            android:fillColor="#FFFFFFFF"
             android:pathData="M34,16.6a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8z" />
     </group>
 </vector>

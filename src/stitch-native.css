@@ -1,0 +1,1704 @@
+/* Central — Stitch Mobile Native Design System (Android)
+ * Tokens derived from Stitch project "Social News & Forum Mobile App" (DESIGN.md)
+ */
+
+body.android-native {
+  --st-primary: #18181b;
+  --st-on-primary: #ffffff;
+  --st-primary-container: #27272a;
+  --st-secondary: #52525b;
+  --st-tertiary: #3f3f46;
+  --st-surface: #f7f7f8;
+  --st-card: #ffffff;
+  --st-surface-low: #f4f4f5;
+  --st-surface-container: #eceef0;
+  --st-surface-high: #e4e4e7;
+  --st-surface-highest: #d4d4d8;
+  --st-on-surface: #18181b;
+  --st-muted: #626976;
+  --st-outline: #e5e7eb;
+  --st-verified: #2563eb;
+  --st-assigned-bg: #eff6ff;
+  --st-assigned-fg: #1d4ed8;
+  --st-trending-bg: #fef3c7;
+  --st-trending-fg: #92400e;
+  --st-error: #ba1a1a;
+  --st-font-head: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  --st-font-body: "Instrument Sans", "Inter Variable", system-ui, sans-serif;
+  --st-font-mono: "Red Hat Mono", ui-monospace, monospace;
+  --blue: #18181b;
+  --muted: #626976;
+  --line: #e5e7eb;
+
+  background: var(--st-surface);
+  color: var(--st-on-surface);
+  font-family: var(--st-font-body);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: contain;
+}
+
+/* =========================================================
+ * Native Stitch Splash Screen
+ * ========================================================= */
+.stSplash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #ffffff;
+  color: #18181b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(36px + env(safe-area-inset-top, 0px)) 24px
+    calc(36px + env(safe-area-inset-bottom, 0px));
+  transition:
+    opacity 0.24s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+.stSplash.exiting {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+.stSplashCenter {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+.stSplashMarkWrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+}
+.stSplashHalo {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: rgba(37, 99, 235, 0.1);
+  animation: stSplashPulse 1.8s ease-out infinite;
+}
+.stSplashMark {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  background: #2563eb;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.24);
+}
+.stSplashMark svg {
+  width: 38px;
+  height: 38px;
+}
+.stSplashTitle {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #18181b;
+  margin: 0;
+}
+.stSplashSub {
+  font-family: "Instrument Sans", "Inter Variable", system-ui, sans-serif;
+  font-size: 14px;
+  color: #626976;
+  margin: 0;
+}
+.stSplashFoot {
+  width: 100%;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.stSplashBar {
+  width: 100%;
+  height: 3px;
+  border-radius: 9999px;
+  background: #eceef0;
+  overflow: hidden;
+}
+.stSplashBar span {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: 9999px;
+  background: #18181b;
+  animation: stSplashSlide 1.1s ease-in-out infinite;
+}
+.stSplashMsg {
+  font-size: 12.5px;
+  color: #626976;
+  font-weight: 500;
+}
+
+/* =========================================================
+ * Auth Screens (Masuk, Daftar, Verifikasi Email OTP)
+ * ========================================================= */
+.stAuthPage {
+  min-height: 100dvh;
+  background: #ffffff;
+  color: #18181b;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px
+    calc(24px + env(safe-area-inset-bottom, 0px));
+  font-family: "Instrument Sans", "Inter Variable", system-ui, sans-serif;
+}
+.stAuthTop {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+}
+.stAuthBar {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  align-items: center;
+  padding: 6px 0;
+  min-height: 44px;
+}
+.stAuthBar h1 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: #18181b;
+  text-align: center;
+  margin: 0;
+  letter-spacing: 0;
+}
+.stIconBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #18181b;
+  background: transparent;
+  padding: 0;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stIconBtn:hover:not(:disabled) {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.stIconBtn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.stIconBtn.muted {
+  color: #626976;
+}
+.stAuthHeading {
+  padding: 24px 0 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: stSurfaceEnter 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+.stBrandCircle {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #2563eb;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stBrandCircle.sm {
+  width: 32px;
+  height: 32px;
+}
+.stBrandCircle svg {
+  width: 22px;
+  height: 22px;
+}
+.stBrandCircle.sm svg {
+  width: 18px;
+  height: 18px;
+}
+.stAuthHeading h2 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  color: #18181b;
+  display: block;
+}
+.stAuthHeading p {
+  font-size: 14px;
+  line-height: 21px;
+  color: #626976;
+}
+.stAuthEmailHighlight {
+  display: block;
+  margin-top: 4px;
+  font-weight: 600;
+  color: #18181b;
+  font-size: 14px;
+}
+.stAuthForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.stField {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stField > span {
+  font-size: 14px;
+  font-weight: 600;
+  color: #18181b;
+}
+.stInputWrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  background: #f4f4f5;
+  border: 1.5px solid #e5e7eb;
+  padding: 13px 16px;
+  transition:
+    background-color 0.12s ease-out,
+    border-color 0.12s ease-out;
+}
+.stInputWrap:focus-within {
+  background: #ffffff;
+  border-color: #18181b;
+  box-shadow: 0 0 0 1px #18181b;
+}
+.stInputWrap input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 0;
+  font-size: 14px;
+  line-height: 21px;
+  color: #18181b;
+}
+.stInputWrap input::placeholder {
+  color: #626976;
+}
+.stInputWrap svg {
+  color: #626976;
+  flex-shrink: 0;
+}
+.stInputWrap:focus-within svg {
+  color: #18181b;
+}
+.stTermsRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 2px;
+}
+.stTermsCheck {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 9999px;
+  border: 1.5px solid #d4d4d8;
+  background: #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color 0.12s ease-out,
+    border-color 0.12s ease-out;
+}
+.stTermsCheck[aria-pressed="true"] {
+  background: #18181b;
+  border-color: #18181b;
+  color: #ffffff;
+}
+.stTermsRow p {
+  font-size: 13px;
+  line-height: 18px;
+  color: #626976;
+}
+.stTermsRow a {
+  font-weight: 600;
+  color: #18181b;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.stPrimaryPill {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  padding: 15px 24px;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stPrimaryPill:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+.stPrimaryPill:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.stSecondaryPill {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid #e5e7eb;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  padding: 12px 16px;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stSecondaryPill:hover:not(:disabled) {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.stSecondaryPill:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.stAuthError {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #ba1a1a;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  animation: errorShake 0.3s ease;
+}
+.stAuthFoot {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.stAuthSwitch {
+  font-size: 14px;
+  color: #626976;
+  text-align: center;
+}
+.stAuthSwitch button {
+  display: inline;
+  font-weight: 600;
+  color: #18181b;
+  margin-left: 4px;
+  padding: 2px 0;
+}
+.stAuthPrivacy {
+  font-size: 12.5px;
+  color: #626976;
+}
+.stOtpSlotsWrap {
+  position: relative;
+  padding: 20px 0 24px;
+}
+.stOtpHiddenInput {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+}
+.stOtpSlots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.stOtpSlots.compact {
+  gap: 8px;
+}
+.stOtpSlot {
+  width: 42px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 2px solid #eceef0;
+  transition: border-color 0.12s ease-out;
+}
+.stOtpSlots.compact .stOtpSlot {
+  width: 34px;
+  height: 46px;
+}
+.stOtpSlot.filled {
+  border-bottom-color: #18181b;
+}
+.stOtpSlot.active {
+  border-bottom-color: #2563eb;
+}
+.stOtpDigit {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: #18181b;
+  font-variant-numeric: tabular-nums;
+}
+.stOtpSlots.compact .stOtpDigit {
+  font-size: 24px;
+}
+.stOtpDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: #d4d4d8;
+}
+.stOtpHelper {
+  text-align: center;
+  font-size: 14px;
+  color: #626976;
+  margin: 0 0 20px;
+}
+.stOtpHelper button {
+  display: inline;
+  font-weight: 600;
+  color: #18181b;
+  margin-left: 4px;
+}
+.stOtpHelper button:disabled {
+  color: #626976;
+}
+.stKeypad {
+  width: 100%;
+  max-width: 360px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stKeypad button {
+  height: 50px;
+  border-radius: 12px;
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  color: #18181b;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  transition:
+    background-color 0.1s ease-out,
+    transform 0.1s ease-out;
+}
+.stKeypad button:active:not(:disabled) {
+  background: #eceef0;
+  transform: scale(0.94);
+}
+.stKeypad button.stKeyAction {
+  font-family: "Instrument Sans", "Inter Variable", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #626976;
+}
+
+/* =========================================================
+ * Main Native App Shell
+ * ========================================================= */
+.stShell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f7f7f8;
+  color: #18181b;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+.stShell.detailMode {
+  background: #ffffff;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.stHeader {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #f7f7f8;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stHeader.compactTop {
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+}
+.stHeader.whiteBar {
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px;
+}
+.stHeader.channelBar {
+  background: #f7f7f8;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 4px;
+}
+.stTopRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.stBrandBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #18181b;
+}
+.stBrandName {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #18181b;
+}
+.stTopActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.stNotifBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  color: #626976;
+}
+.stNotifBtn:hover:not(:disabled) {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.stNotifDot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 1.5px solid #f7f7f8;
+}
+.stUserAvatarBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  padding: 0;
+  flex-shrink: 0;
+}
+.stUserAvatarBtn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stSearchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f4f4f5;
+  border: 1px solid #e5e7eb;
+  border-radius: 9999px;
+  padding: 9px 14px;
+  transition:
+    background-color 0.12s ease-out,
+    border-color 0.12s ease-out;
+}
+.stSearchBar:focus-within {
+  background: #ffffff;
+  border-color: #18181b;
+}
+.stSearchBar svg {
+  color: #626976;
+  flex-shrink: 0;
+}
+.stSearchBar input {
+  width: 100%;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: #18181b;
+}
+.stSearchBar input::placeholder {
+  color: #626976;
+}
+.stSearchBar input::-webkit-search-cancel-button {
+  display: none;
+}
+.stTabsRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stTabList {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+}
+.stTabList::-webkit-scrollbar {
+  display: none;
+}
+.stPillTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #626976;
+  border: 1px solid #e5e7eb;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s ease-out,
+    color 0.12s ease-out,
+    border-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stPillTab:active {
+  transform: scale(0.95);
+}
+.stPillTab.active {
+  background: #18181b;
+  color: #ffffff;
+  border-color: #18181b;
+}
+.stPillTab.active:hover {
+  color: #ffffff;
+}
+.stTabBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #f4f4f5;
+  color: #18181b;
+}
+.stPillTab.active .stTabBadge {
+  background: #ffffff;
+  color: #18181b;
+}
+.stFilterBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  color: #626976;
+  flex-shrink: 0;
+}
+.stFilterBtn.active {
+  background: #18181b;
+  border-color: #18181b;
+  color: #ffffff;
+}
+.stMain {
+  flex: 1;
+  padding: 4px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stActiveFilterChip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* =========================================================
+ * Stitch Banners & Empty/Skeleton States
+ * ========================================================= */
+.stBanner {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+.stBannerIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: #eff6ff;
+  color: #2563eb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stBannerBody {
+  flex: 1;
+  min-width: 0;
+}
+.stBannerBody strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #18181b;
+}
+.stBannerBody small {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #626976;
+  display: block;
+}
+.stBannerActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.stSmallPrimaryBtn {
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+}
+.stSmallPrimaryBtn:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+.stEmpty {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 40px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  color: #626976;
+}
+.stEmpty p {
+  font-size: 14px;
+  color: #626976;
+}
+.stEmpty .stPrimaryPill {
+  width: auto;
+  padding: 10px 20px;
+}
+
+/* =========================================================
+ * Stitch Announcement Cards (HomePosts & HomeNews)
+ * ========================================================= */
+.stCard {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+.stCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stChannelIdentity {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.stChannelAvatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Instrument Sans", "Inter Variable", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.stChannelAvatar.tone1 {
+  background: #18181b;
+}
+.stChannelAvatar.tone2 {
+  background: #52525b;
+}
+.stChannelAvatar.tone3 {
+  background: #3f3f46;
+}
+.stChannelAvatar.lg {
+  width: 80px;
+  height: 80px;
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+}
+.stChannelMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.stChannelTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.stChannelName {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: #18181b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stVerifiedIcon {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+.stMetaSub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: #626976;
+  font-variant-numeric: tabular-nums;
+}
+.stCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stCardTitle {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  color: #18181b;
+  text-align: left;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+.stCardTitle:hover {
+  color: #18181b;
+}
+.stCardText {
+  font-size: 14px;
+  line-height: 21px;
+  color: #18181b;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stCardText.clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: #626976;
+  font-size: 13px;
+  line-height: 18px;
+}
+.stCardMedia {
+  width: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #eceef0;
+  display: block;
+}
+.stCardMedia img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+}
+.stPriorityTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  border-radius: 9999px;
+  background: #fef3c7;
+  color: #92400e;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.stActionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 2px;
+  gap: 6px;
+}
+.stActionLeft {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+.stActionLeft::-webkit-scrollbar {
+  display: none;
+}
+.stActionRight {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+.stReactPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9999px;
+  background: #f4f4f5;
+  border: 1px solid transparent;
+  color: #18181b;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.12s ease-out,
+    border-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stReactPill[aria-pressed="true"] {
+  background: #18181b;
+  color: #ffffff;
+}
+.stReactPill:active {
+  transform: scale(0.93);
+}
+.stSubtleIconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  color: #626976;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.12s ease-out,
+    color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stSubtleIconBtn:hover:not(:disabled),
+.stSubtleIconBtn[aria-pressed="true"],
+.stSubtleIconBtn.open {
+  color: #18181b;
+  background: #f4f4f5;
+}
+.stSubtleIconBtn:active {
+  transform: scale(0.92);
+}
+.stReadFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+.stReadMeta {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: #626976;
+  font-variant-numeric: tabular-nums;
+}
+.stConfirmPill {
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 14px;
+  flex-shrink: 0;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stConfirmPill:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+.stConfirmPill:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.stReadDonePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9999px;
+  background: #f4f4f5;
+  color: #626976;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  flex-shrink: 0;
+}
+
+/* Unread Compact Row (HomeNews) */
+.stUnreadContent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+}
+.stUnreadThumb {
+  width: 76px;
+  height: 76px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #eceef0;
+  flex-shrink: 0;
+}
+.stUnreadThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.stUnreadText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* =========================================================
+ * Stitch Detail Pengumuman (DetailPost)
+ * ========================================================= */
+.stDetailHeaderLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.stDetailHeaderLeft h1 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+  color: #18181b;
+  letter-spacing: -0.1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stDetailBody {
+  flex: 1;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.stDetailArticle {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.stDetailArticle h2 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: #18181b;
+  display: block;
+}
+.stDetailArticle p {
+  font-size: 16px;
+  line-height: 24px;
+  color: #18181b;
+}
+.stDetailEngage {
+  padding: 12px 0;
+  border-top: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e5e7eb;
+}
+.stReadBox {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+.stReadBoxRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stReadBoxRow svg {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+.stReadBoxRow p {
+  font-size: 14px;
+  line-height: 20px;
+  color: #18181b;
+  font-variant-numeric: tabular-nums;
+}
+.stReadBox .stPrimaryPill {
+  padding: 11px 18px;
+}
+
+/* =========================================================
+ * Stitch Comments
+ * ========================================================= */
+.stCommentsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+.stCommentsSection.detail {
+  border-top: none;
+  padding-top: 4px;
+}
+.stCommentsSection h3 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  color: #18181b;
+  font-variant-numeric: tabular-nums;
+}
+.stCommentItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  animation: commentIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.stCommentBubble {
+  flex: 1;
+  min-width: 0;
+  background: #f4f4f5;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stCommentTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stCommentAuthorWrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.stCommentAuthor {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #18181b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stRoleChip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: rgba(24, 24, 27, 0.1);
+  color: #18181b;
+}
+.stCommentTime {
+  font-size: 11.5px;
+  color: #626976;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.stCommentText {
+  font-size: 13.5px;
+  line-height: 19px;
+  color: #18181b;
+}
+form.stCommentComposer {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.stCommentComposer input {
+  flex: 1;
+  min-width: 0;
+  background: #f4f4f5;
+  border: 1px solid #e5e7eb;
+  border-radius: 9999px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  color: #18181b;
+  outline: none;
+}
+.stCommentComposer input:focus {
+  background: #ffffff;
+  border-color: #18181b;
+}
+.stCommentSend {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.stCommentSend:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+
+/* =========================================================
+ * Stitch Explore & My Channels Cards (HomeHighlight & Forum)
+ * ========================================================= */
+.stBadgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.stBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.stBadge.trending {
+  background: #fef3c7;
+  color: #92400e;
+}
+.stBadge.assigned {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+.stBadge.admin {
+  background: rgba(24, 24, 27, 0.08);
+  color: #18181b;
+}
+.stBadge.neutral {
+  background: #f4f4f5;
+  color: #626976;
+}
+.stChannelFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+.stChannelStats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: #626976;
+  font-variant-numeric: tabular-nums;
+}
+.stFollowPill {
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 16px;
+  flex-shrink: 0;
+}
+.stFollowPill:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+.stFollowPill[aria-pressed="true"] {
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid #e5e7eb;
+}
+
+/* =========================================================
+ * Stitch Channel Profile View (Profile.html)
+ * ========================================================= */
+.stChannelHero {
+  background: #f7f7f8;
+  padding: 8px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.stChannelHeroTitle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.stChannelHeroTitle h1 {
+  font-family: "Red Hat Text", "Inter Variable", system-ui, sans-serif;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+  color: #18181b;
+  letter-spacing: -0.2px;
+}
+.stChannelHeroDesc {
+  font-size: 14px;
+  line-height: 21px;
+  color: #18181b;
+  max-width: 36ch;
+}
+.stChannelHeroActions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 4px;
+}
+.stChannelHeroActions .stPrimaryPill,
+.stChannelHeroActions .stSecondaryPill {
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.stMediaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.stMediaTile {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  background: #eceef0;
+  padding: 0;
+}
+.stMediaTile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* =========================================================
+ * Elevated Floating Dock Navigation
+ * ========================================================= */
+.stFloatingDock {
+  position: fixed;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: 20px;
+  right: 20px;
+  z-index: 30;
+  max-width: 440px;
+  margin: 0 auto;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  border: 1px solid #e5e7eb;
+  box-shadow:
+    0 10px 28px rgba(24, 24, 27, 0.1),
+    0 2px 6px rgba(24, 24, 27, 0.04);
+  padding: 6px 8px;
+}
+.stDockGrid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  justify-items: center;
+}
+.stDockGrid.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+.stDockItem {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #626976;
+  transition:
+    background-color 0.12s ease-out,
+    color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stDockItem:active {
+  transform: scale(0.92);
+}
+.stDockItem.active {
+  background: #f4f4f5;
+  color: #18181b;
+}
+.stFloatingDock .stDockItem.active svg,
+.stFloatingDock .stDockItem.active svg path + path {
+  fill: none;
+  stroke: currentColor;
+}
+.stFloatingDock .stDockItem.active[aria-label="Tersimpan"] svg {
+  fill: currentColor;
+}
+.stDockItem.active::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #18181b;
+}
+.stDockFab {
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #ffffff;
+  box-shadow: 0 6px 16px rgba(24, 24, 27, 0.24);
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.12s ease-out;
+}
+.stDockFab:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+.stDockFab:active {
+  transform: scale(0.92);
+}
+
+/* =========================================================
+ * Native Bottom-Sheet Modals & Toast for Android
+ * ========================================================= */
+body.android-native dialog {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 560px;
+  max-height: 88dvh;
+  border-radius: 24px 24px 0 0;
+  padding: 12px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  background: #ffffff;
+  box-shadow: 0 -10px 40px rgba(24, 24, 27, 0.16);
+  animation: stSheetUp 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+body.android-native dialog::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #d4d4d8;
+  margin: 0 auto 8px;
+  flex-shrink: 0;
+}
+body.android-native dialog::backdrop {
+  background: rgba(24, 24, 27, 0.42);
+  backdrop-filter: blur(2px);
+}
+body.android-native dialog .primary {
+  background: #18181b;
+  color: #ffffff;
+  border-radius: 9999px;
+}
+body.android-native dialog .primary:hover:not(:disabled) {
+  background: #27272a;
+  color: #ffffff;
+}
+body.android-native dialog .secondary {
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  color: #18181b;
+}
+body.android-native dialog input:not([type="checkbox"]),
+body.android-native dialog select,
+body.android-native dialog textarea {
+  background: #f4f4f5;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+}
+body.android-native dialog input:not([type="checkbox"]):focus,
+body.android-native dialog select:focus,
+body.android-native dialog textarea:focus {
+  background: #ffffff;
+  border-color: #18181b;
+  outline: none;
+}
+body.android-native .toast {
+  bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+  background: #18181b;
+  color: #ffffff;
+  border-radius: 9999px;
+  padding: 11px 18px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+body.android-native .ptrIndicator {
+  top: calc(58px + env(safe-area-inset-top, 0px));
+  border-color: #e5e7eb;
+  color: #18181b;
+}
+body.android-native .ptrIndicator.ready,
+body.android-native .ptrIndicator.refreshing {
+  color: #18181b;
+  border-color: #18181b;
+}
+
+@keyframes stSplashPulse {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+@keyframes stSplashSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+@keyframes stSurfaceEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes stSheetUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stSplashHalo,
+  .stSplashBar span,
+  .stAuthHeading,
+  body.android-native dialog {
+    animation: none;
+    transition: none;
+  }
+}

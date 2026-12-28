@@ -38,6 +38,7 @@ import {
 } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./Admin";
+import { AndroidShell } from "./AndroidShell";
 import {
   consumePendingLaunchPost,
   disablePushOnLogout,
@@ -94,6 +95,7 @@ import {
 import { SplashScreen } from "./SplashScreen";
 import { Logo, Modal, Name, when } from "./ui";
 import "./style.css";
+import "./stitch-native.css";
 
 const PENDING_POST_KEY = "central.pendingPost";
 const nav = [
@@ -152,8 +154,12 @@ function Root() {
 
   useEffect(() => {
     if (!isAndroidNative) return;
+    document.body.classList.add("android-native");
     const minTimer = window.setTimeout(() => setBootReady(true), 420);
-    return () => window.clearTimeout(minTimer);
+    return () => {
+      document.body.classList.remove("android-native");
+      window.clearTimeout(minTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -274,6 +280,7 @@ function App({
   const [avatarRemovePending, setAvatarRemovePending] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [adminChannelId, setAdminChannelId] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
@@ -585,10 +592,12 @@ function App({
   const close = () => {
     setModal("");
     setEditingPost(null);
+    setAdminChannelId(undefined);
   };
-  const open = (id: string, editTarget: Post | null = null) => {
+  const open = (id: string, editTarget: Post | null = null, channelId?: string) => {
     setDrawer(false);
     setEditingPost(editTarget);
+    setAdminChannelId(channelId);
     setModal(id);
     setPushStatus("");
     setPushMessage("");
@@ -887,7 +896,9 @@ function App({
     !feed.subscribed &&
     feed.nativeReady &&
     pushDiag.firebaseConfigured;
-  const showProfilePrompt = auth && home && !status && !profileDismissed && !profile.fullName;
+  const showProfilePrompt = Boolean(
+    auth && home && !status && !profileDismissed && !profile.fullName,
+  );
   const displayName = profile.fullName || email || "Profil Saya";
   const identitySummary = [profile.roleTitle, profile.unit, profile.identityNumber]
     .filter(Boolean)
@@ -931,380 +942,421 @@ function App({
   }
   return (
     <>
-      <header>
-        <div className="container topline">
-          <div className="brandbox">
-            {!isAndroidNative && (
-              <button
-                type="button"
-                aria-label="Menu"
-                className="mobile"
-                onClick={() => setDrawer(true)}
-              >
-                <Menu />
-              </button>
-            )}
-            <button type="button" className="brand" onClick={() => go("home")}>
-              <img src="/central.svg" alt="" />
-              Central
-            </button>
-          </div>
-          <div className="search">
-            <Search size={20} />
-            <input
-              ref={input}
-              type="search"
-              placeholder="Cari saluran atau pengumuman"
-              aria-label="Cari"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query ? (
-              <button type="button" aria-label="Hapus pencarian" onClick={() => setQuery("")}>
-                <X size={17} />
-              </button>
-            ) : (
-              <kbd>/</kbd>
-            )}
-          </div>
-          <div className="account">
-            {isAndroidNative && (!auth || admin) && (
-              <button
-                type="button"
-                className="bell"
-                aria-label={admin ? "Panel Admin" : "Ruang Admin"}
-                onClick={() => open("admin")}
-              >
-                <ShieldCheck size={21} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="bell"
-              aria-label="Notifikasi"
-              onClick={() => go("notifications")}
-            >
-              <Bell size={22} />
-              {!!unread.length && <i />}
-            </button>
-            <span className="divider" />
-            <button
-              type="button"
-              aria-label="Profil dan pengaturan"
-              className="profile"
-              onClick={() => open("settings")}
-            >
-              <AvatarBadge profile={profile} email={email} />
-              <span>{profile.fullName || "Profil Saya"}</span>
-              <ChevronDown size={16} />
-            </button>
-          </div>
-        </div>
-      </header>
-      {(pullDistance > 6 || pullRefreshing) && (
-        <div
-          className={`ptrIndicator${pullRefreshing ? " refreshing" : ""}${pullDistance >= 62 ? " ready" : ""}`}
-          style={{
-            transform: `translate(-50%, ${Math.max(0, pullDistance - 12)}px)`,
-            opacity: Math.min(1, pullDistance / 36),
-          }}
-          aria-live="polite"
-        >
-          <RefreshCw
-            size={17}
-            style={
-              pullRefreshing
-                ? undefined
-                : { transform: `rotate(${Math.round(pullDistance * 4)}deg)` }
-            }
-          />
-          <span>
-            {pullRefreshing
-              ? "Menyegarkan…"
-              : pullDistance >= 62
-                ? "Lepas untuk menyegarkan"
-                : "Tarik untuk menyegarkan"}
-          </span>
-        </div>
-      )}
-      <div className="container layout">
-        {!isAndroidNative && drawer && (
-          <button
-            type="button"
-            className="shade"
-            aria-label="Tutup menu"
-            onClick={() => setDrawer(false)}
-          />
-        )}
-        {!isAndroidNative && (
-          <aside className={drawer ? "shown" : ""}>
-            <nav>
-              {nav.map(([dest, label, Icon]) => (
+      {isAndroidNative ? (
+        <AndroidShell
+          feed={feed}
+          profile={profile}
+          email={email}
+          admin={!!admin}
+          canOpenAdmin={!auth || !!admin}
+          view={view}
+          tab={tab}
+          setTab={setTab}
+          query={query}
+          setQuery={setQuery}
+          channelFilter={channelFilter}
+          setFilter={setFilter}
+          status={status}
+          online={online}
+          pullDistance={pullDistance}
+          pullRefreshing={pullRefreshing}
+          results={results}
+          unreadCount={unread.length}
+          activeChannel={active}
+          showProfilePrompt={showProfilePrompt}
+          dismissProfilePrompt={() => setProfileDismissed(true)}
+          showNativePushPrompt={showNativePushPrompt}
+          dismissPushPrompt={() => setPromptDismissed(true)}
+          go={go}
+          openModal={open}
+          refresh={refresh}
+          act={act}
+          onAddComment={handleAddComment}
+          onEditComment={handleEditComment}
+          onDeleteComment={handleDeleteComment}
+          onDeletePost={handleDeletePost}
+          toast={toast}
+        />
+      ) : (
+        <>
+          <header>
+            <div className="container topline">
+              <div className="brandbox">
+                {!isAndroidNative && (
+                  <button
+                    type="button"
+                    aria-label="Menu"
+                    className="mobile"
+                    onClick={() => setDrawer(true)}
+                  >
+                    <Menu />
+                  </button>
+                )}
+                <button type="button" className="brand" onClick={() => go("home")}>
+                  <img src="/central.svg" alt="" />
+                  Central
+                </button>
+              </div>
+              <div className="search">
+                <Search size={20} />
+                <input
+                  ref={input}
+                  type="search"
+                  placeholder="Cari saluran atau pengumuman"
+                  aria-label="Cari"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {query ? (
+                  <button type="button" aria-label="Hapus pencarian" onClick={() => setQuery("")}>
+                    <X size={17} />
+                  </button>
+                ) : (
+                  <kbd>/</kbd>
+                )}
+              </div>
+              <div className="account">
+                {isAndroidNative && (!auth || admin) && (
+                  <button
+                    type="button"
+                    className="bell"
+                    aria-label={admin ? "Panel Admin" : "Ruang Admin"}
+                    onClick={() => open("admin")}
+                  >
+                    <ShieldCheck size={21} />
+                  </button>
+                )}
                 <button
-                  key={dest}
                   type="button"
-                  className={view === dest && !search ? "active" : ""}
-                  onClick={() => go(dest)}
+                  className="bell"
+                  aria-label="Notifikasi"
+                  onClick={() => go("notifications")}
                 >
-                  <Icon size={21} />
-                  {label}
+                  <Bell size={22} />
+                  {!!unread.length && <i />}
                 </button>
-              ))}
-            </nav>
-            <section className="following">
-              <h3>Saluran diikuti</h3>
-              {following.slice(0, 5).map((c) => (
-                <button type="button" key={c.id} onClick={() => go(`channel/${c.id}`)}>
-                  <Logo channel={c} />
-                  <span className="truncate">{c.name}</span>
-                  {unread.some((p) => p.channelId === c.id) && <i />}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="expand"
-                onClick={() => go(following.length ? "channels" : "explore")}
-              >
-                <span>
-                  <ChevronDown size={17} />
-                </span>
-                {following.length ? "Lihat semua" : "Jelajahi saluran"}
-              </button>
-            </section>
-            <div className="asidebottom">
-              {(!auth || admin) && (
-                <button type="button" onClick={() => open("admin")}>
-                  <ShieldCheck size={20} />
-                  {admin ? "Panel Admin" : "Ruang Admin"}
-                </button>
-              )}
-              <button type="button" onClick={() => open("settings")}>
-                <Settings size={20} />
-                Pengaturan
-              </button>
-            </div>
-          </aside>
-        )}
-        <main>
-          {home ? (
-            <div className="tabs">
-              {["Untuk Anda", "Mengikuti", "Belum dibaca"].map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={tab === t ? "chosen" : ""}
-                  onClick={() => setTab(t)}
-                >
-                  {t}
-                  {t === "Belum dibaca" && !!unread.length && <span>{unread.length}</span>}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={channelFilter ? "blue" : ""}
-                aria-label="Filter saluran"
-                onClick={() => open("filter")}
-              >
-                <SlidersHorizontal size={19} />
-              </button>
-            </div>
-          ) : (
-            <div className="pageTitle">
-              <button type="button" aria-label="Kembali" onClick={() => go("home")}>
-                <ArrowLeft size={21} />
-              </button>
-              <h1>
-                {search ? "Hasil pencarian" : (labels[view.split("/")[0]] ?? "Tidak ditemukan")}
-              </h1>
-              {view === "notifications" && (
+                <span className="divider" />
                 <button
                   type="button"
-                  aria-label="Pengaturan notifikasi"
+                  aria-label="Profil dan pengaturan"
+                  className="profile"
                   onClick={() => open("settings")}
                 >
-                  <Settings size={20} />
+                  <AvatarBadge profile={profile} email={email} />
+                  <span>{profile.fullName || "Profil Saya"}</span>
+                  <ChevronDown size={16} />
+                </button>
+              </div>
+            </div>
+          </header>
+          {(pullDistance > 6 || pullRefreshing) && (
+            <div
+              className={`ptrIndicator${pullRefreshing ? " refreshing" : ""}${pullDistance >= 62 ? " ready" : ""}`}
+              style={{
+                transform: `translate(-50%, ${Math.max(0, pullDistance - 12)}px)`,
+                opacity: Math.min(1, pullDistance / 36),
+              }}
+              aria-live="polite"
+            >
+              <RefreshCw
+                size={17}
+                style={
+                  pullRefreshing
+                    ? undefined
+                    : { transform: `rotate(${Math.round(pullDistance * 4)}deg)` }
+                }
+              />
+              <span>
+                {pullRefreshing
+                  ? "Menyegarkan…"
+                  : pullDistance >= 62
+                    ? "Lepas untuk menyegarkan"
+                    : "Tarik untuk menyegarkan"}
+              </span>
+            </div>
+          )}
+          <div className="container layout">
+            {!isAndroidNative && drawer && (
+              <button
+                type="button"
+                className="shade"
+                aria-label="Tutup menu"
+                onClick={() => setDrawer(false)}
+              />
+            )}
+            {!isAndroidNative && (
+              <aside className={drawer ? "shown" : ""}>
+                <nav>
+                  {nav.map(([dest, label, Icon]) => (
+                    <button
+                      key={dest}
+                      type="button"
+                      className={view === dest && !search ? "active" : ""}
+                      onClick={() => go(dest)}
+                    >
+                      <Icon size={21} />
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                <section className="following">
+                  <h3>Saluran diikuti</h3>
+                  {following.slice(0, 5).map((c) => (
+                    <button type="button" key={c.id} onClick={() => go(`channel/${c.id}`)}>
+                      <Logo channel={c} />
+                      <span className="truncate">{c.name}</span>
+                      {unread.some((p) => p.channelId === c.id) && <i />}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="expand"
+                    onClick={() => go(following.length ? "channels" : "explore")}
+                  >
+                    <span>
+                      <ChevronDown size={17} />
+                    </span>
+                    {following.length ? "Lihat semua" : "Jelajahi saluran"}
+                  </button>
+                </section>
+                <div className="asidebottom">
+                  {(!auth || admin) && (
+                    <button type="button" onClick={() => open("admin")}>
+                      <ShieldCheck size={20} />
+                      {admin ? "Panel Admin" : "Ruang Admin"}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => open("settings")}>
+                    <Settings size={20} />
+                    Pengaturan
+                  </button>
+                </div>
+              </aside>
+            )}
+            <main>
+              {home ? (
+                <div className="tabs">
+                  {["Untuk Anda", "Mengikuti", "Belum dibaca"].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={tab === t ? "chosen" : ""}
+                      onClick={() => setTab(t)}
+                    >
+                      {t}
+                      {t === "Belum dibaca" && !!unread.length && <span>{unread.length}</span>}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={channelFilter ? "blue" : ""}
+                    aria-label="Filter saluran"
+                    onClick={() => open("filter")}
+                  >
+                    <SlidersHorizontal size={19} />
+                  </button>
+                </div>
+              ) : (
+                <div className="pageTitle">
+                  <button type="button" aria-label="Kembali" onClick={() => go("home")}>
+                    <ArrowLeft size={21} />
+                  </button>
+                  <h1>
+                    {search ? "Hasil pencarian" : (labels[view.split("/")[0]] ?? "Tidak ditemukan")}
+                  </h1>
+                  {view === "notifications" && (
+                    <button
+                      type="button"
+                      aria-label="Pengaturan notifikasi"
+                      onClick={() => open("settings")}
+                    >
+                      <Settings size={20} />
+                    </button>
+                  )}
+                </div>
+              )}
+              {!online && (
+                <div role="status" className="card statusBanner">
+                  <WifiOff size={18} />
+                  <span>Anda sedang offline. Menampilkan data terakhir yang tersimpan.</span>
+                </div>
+              )}
+              {showProfilePrompt && (
+                <div className="card pushBanner">
+                  <UserRound size={20} />
+                  <div>
+                    <strong>Lengkapi profil &amp; identitas diri</strong>
+                    <small>
+                      Tambahkan nama lengkap, unit, dan identitas agar akun mudah dikenali.
+                    </small>
+                  </div>
+                  <div className="pushBannerActions">
+                    <button type="button" className="blue" onClick={() => open("profile")}>
+                      Lengkapi
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Tutup ajakan profil"
+                      onClick={() => setProfileDismissed(true)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+              {showNativePushPrompt && (
+                <div className="card pushBanner">
+                  <Bell size={20} />
+                  <div>
+                    <strong>Aktifkan notifikasi pengumuman</strong>
+                    <small>Terima pembaruan penting secara langsung di perangkat ini.</small>
+                  </div>
+                  <div className="pushBannerActions">
+                    <button type="button" className="blue" onClick={() => open("settings")}>
+                      Atur
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Tutup ajakan notifikasi"
+                      onClick={() => setPromptDismissed(true)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+              )}
+              {channelFilter && home && (
+                <button type="button" className="blue" onClick={() => setFilter("")}>
+                  {channels.find((c) => c.id === channelFilter)?.name}
+                  <X size={16} />
                 </button>
               )}
-            </div>
-          )}
-          {!online && (
-            <div role="status" className="card statusBanner">
-              <WifiOff size={18} />
-              <span>Anda sedang offline. Menampilkan data terakhir yang tersimpan.</span>
-            </div>
-          )}
-          {showProfilePrompt && (
-            <div className="card pushBanner">
-              <UserRound size={20} />
-              <div>
-                <strong>Lengkapi profil &amp; identitas diri</strong>
-                <small>Tambahkan nama lengkap, unit, dan identitas agar akun mudah dikenali.</small>
-              </div>
-              <div className="pushBannerActions">
-                <button type="button" className="blue" onClick={() => open("profile")}>
-                  Lengkapi
-                </button>
-                <button
-                  type="button"
-                  aria-label="Tutup ajakan profil"
-                  onClick={() => setProfileDismissed(true)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-          {showNativePushPrompt && (
-            <div className="card pushBanner">
-              <Bell size={20} />
-              <div>
-                <strong>Aktifkan notifikasi pengumuman</strong>
-                <small>Terima pembaruan penting secara langsung di perangkat ini.</small>
-              </div>
-              <div className="pushBannerActions">
-                <button type="button" className="blue" onClick={() => open("settings")}>
-                  Atur
-                </button>
-                <button
-                  type="button"
-                  aria-label="Tutup ajakan notifikasi"
-                  onClick={() => setPromptDismissed(true)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-          )}
-          {channelFilter && home && (
-            <button type="button" className="blue" onClick={() => setFilter("")}>
-              {channels.find((c) => c.id === channelFilter)?.name}
-              <X size={16} />
-            </button>
-          )}
-          {status === "Memuat…" ? (
-            <div className="skeletonStack" role="status" aria-label="Memuat pengumuman">
-              {[0, 1].map((idx) => (
-                <div className="card skeletonCard" key={idx}>
-                  <div className="skeletonRow">
-                    <span className="skeletonAvatar" />
-                    <div className="skeletonCol">
-                      <span className="skeletonLine short" />
-                      <span className="skeletonLine tiny" />
+              {status === "Memuat…" ? (
+                <div className="skeletonStack" role="status" aria-label="Memuat pengumuman">
+                  {[0, 1].map((idx) => (
+                    <div className="card skeletonCard" key={idx}>
+                      <div className="skeletonRow">
+                        <span className="skeletonAvatar" />
+                        <div className="skeletonCol">
+                          <span className="skeletonLine short" />
+                          <span className="skeletonLine tiny" />
+                        </div>
+                      </div>
+                      <span className="skeletonLine title" />
+                      <span className="skeletonLine" />
+                      <span className="skeletonLine medium" />
                     </div>
-                  </div>
-                  <span className="skeletonLine title" />
-                  <span className="skeletonLine" />
-                  <span className="skeletonLine medium" />
+                  ))}
                 </div>
-              ))}
-            </div>
-          ) : (
-            status && (
-              <button type="button" className="card empty" onClick={() => void refresh()}>
-                {status}
-              </button>
-            )
-          )}
-          {list.length > 0 && (
-            <section className="card directory">{list.map((c) => channelRow(c, true))}</section>
-          )}
-          {view === "notifications" && !search && (
-            <button type="button" className="card prompt" onClick={() => open("settings")}>
-              <Bell size={19} />
-              {feed.subscribed ? "Kelola notifikasi push" : "Aktifkan notifikasi push"}
-              <ChevronRight size={18} />
-            </button>
-          )}
-          {!status && !results.length && !list.length && (
-            <div className="card empty">
-              <Inbox />
-              {search
-                ? "Tidak ada hasil yang cocok"
-                : view === "saved"
-                  ? "Belum ada postingan tersimpan"
-                  : view.startsWith("post/")
-                    ? "Postingan tidak tersedia. Cek apakah Anda mengikuti salurannya."
-                    : home && tab === "Belum dibaca"
-                      ? "Semua pengumuman sudah dibaca"
-                      : "Belum ada kabar di sini"}
-              <button type="button" className="blue" onClick={() => go("explore")}>
-                Jelajahi saluran
-              </button>
-            </div>
-          )}
-          {results.map((p) => {
-            const c = channels.find((c) => c.id === p.channelId);
-            if (!c) return null;
-            return (
-              <PostCard
-                key={p.id}
-                post={p}
-                channel={c}
-                act={act}
-                onAddComment={handleAddComment}
-                onEditComment={handleEditComment}
-                onDeleteComment={handleDeleteComment}
-                onDeletePost={handleDeletePost}
-                onEditPost={(post) => open("admin", post)}
-                go={go}
-                toast={toast}
-                admin={!!admin}
-                isDetail={view === `post/${p.id}`}
-              />
-            );
-          })}
-        </main>
-        <div className="rail">
-          {important.length > 0 && (
-            <section className="card highlights">
-              <h2>
-                <Megaphone size={20} />
-                Pengumuman Penting
-              </h2>
-              {important.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className="highlight"
-                  onClick={() => go(`post/${p.id}`)}
-                >
-                  <span>
-                    {p.title}
-                    <small>{when(p.time)}</small>
-                  </span>
-                  {!p.seen && <i />}
-                  <ChevronRight size={16} />
+              ) : (
+                status && (
+                  <button type="button" className="card empty" onClick={() => void refresh()}>
+                    {status}
+                  </button>
+                )
+              )}
+              {list.length > 0 && (
+                <section className="card directory">{list.map((c) => channelRow(c, true))}</section>
+              )}
+              {view === "notifications" && !search && (
+                <button type="button" className="card prompt" onClick={() => open("settings")}>
+                  <Bell size={19} />
+                  {feed.subscribed ? "Kelola notifikasi push" : "Aktifkan notifikasi push"}
+                  <ChevronRight size={18} />
                 </button>
-              ))}
-              <button type="button" className="all" onClick={() => go("important")}>
-                Lihat semua <ArrowRight size={16} />
+              )}
+              {!status && !results.length && !list.length && (
+                <div className="card empty">
+                  <Inbox />
+                  {search
+                    ? "Tidak ada hasil yang cocok"
+                    : view === "saved"
+                      ? "Belum ada postingan tersimpan"
+                      : view.startsWith("post/")
+                        ? "Postingan tidak tersedia. Cek apakah Anda mengikuti salurannya."
+                        : home && tab === "Belum dibaca"
+                          ? "Semua pengumuman sudah dibaca"
+                          : "Belum ada kabar di sini"}
+                  <button type="button" className="blue" onClick={() => go("explore")}>
+                    Jelajahi saluran
+                  </button>
+                </div>
+              )}
+              {results.map((p) => {
+                const c = channels.find((c) => c.id === p.channelId);
+                if (!c) return null;
+                return (
+                  <PostCard
+                    key={p.id}
+                    post={p}
+                    channel={c}
+                    act={act}
+                    onAddComment={handleAddComment}
+                    onEditComment={handleEditComment}
+                    onDeleteComment={handleDeleteComment}
+                    onDeletePost={handleDeletePost}
+                    onEditPost={(post) => open("admin", post)}
+                    go={go}
+                    toast={toast}
+                    admin={!!admin}
+                    isDetail={view === `post/${p.id}`}
+                  />
+                );
+              })}
+            </main>
+            <div className="rail">
+              {important.length > 0 && (
+                <section className="card highlights">
+                  <h2>
+                    <Megaphone size={20} />
+                    Pengumuman Penting
+                  </h2>
+                  {important.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="highlight"
+                      onClick={() => go(`post/${p.id}`)}
+                    >
+                      <span>
+                        {p.title}
+                        <small>{when(p.time)}</small>
+                      </span>
+                      {!p.seen && <i />}
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+                  <button type="button" className="all" onClick={() => go("important")}>
+                    Lihat semua <ArrowRight size={16} />
+                  </button>
+                </section>
+              )}
+              {recommended.length > 0 && (
+                <section className="card suggestions">
+                  <h2>Rekomendasi Saluran</h2>
+                  {recommended.slice(0, 4).map((c) => channelRow(c))}
+                  <button type="button" className="all" onClick={() => go("explore")}>
+                    Jelajahi lainnya <ArrowRight size={16} />
+                  </button>
+                </section>
+              )}
+            </div>
+          </div>
+          <div className="bottomnav">
+            {nav.map(([dest, label, Icon]) => (
+              <button
+                key={dest}
+                type="button"
+                className={view === dest ? "blue" : ""}
+                onClick={() => go(dest)}
+              >
+                <Icon size={21} />
+                {label}
               </button>
-            </section>
-          )}
-          {recommended.length > 0 && (
-            <section className="card suggestions">
-              <h2>Rekomendasi Saluran</h2>
-              {recommended.slice(0, 4).map((c) => channelRow(c))}
-              <button type="button" className="all" onClick={() => go("explore")}>
-                Jelajahi lainnya <ArrowRight size={16} />
-              </button>
-            </section>
-          )}
-        </div>
-      </div>
-      <div className="bottomnav">
-        {nav.map(([dest, label, Icon]) => (
-          <button
-            key={dest}
-            type="button"
-            className={view === dest ? "blue" : ""}
-            onClick={() => go(dest)}
-          >
-            <Icon size={21} />
-            {label}
-          </button>
-        ))}
-      </div>
+            ))}
+          </div>
+        </>
+      )}
       {modal === "settings" && (
         <Modal title="Pengaturan" close={close}>
           <div className="profileCard">
@@ -1621,6 +1673,7 @@ function App({
         <Admin
           channels={channels}
           initialEditPost={editingPost}
+          initialChannelId={adminChannelId}
           close={close}
           go={go}
           admin={admin}
